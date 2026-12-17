@@ -1,0 +1,6 @@
+.gradle/
+.idea/
+build/
+web/node_modules/
+web/dist/
+.darkm/

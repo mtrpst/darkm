@@ -1,0 +1,39 @@
+plugins {
+    id 'application'
+}
+
+repositories { mavenCentral() }
+
+java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
+
+dependencies {
+    implementation 'com.fasterxml.jackson.core:jackson-databind:2.18.3'
+    implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.18.3'
+    implementation 'org.xerial:sqlite-jdbc:3.49.1.0'
+    implementation 'org.slf4j:slf4j-simple:2.0.17'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.12.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+application { mainClass = 'darkm.Main' }
+test { useJUnitPlatform() }
+
+tasks.register('installWeb', Exec) {
+    workingDir 'web'
+    commandLine 'npm', 'ci'
+    inputs.files 'web/package.json', 'web/package-lock.json'
+    outputs.file 'web/node_modules/.package-lock.json'
+}
+
+tasks.register('buildWeb', Exec) {
+    dependsOn 'installWeb'
+    workingDir 'web'
+    commandLine 'npm', 'run', 'build'
+    inputs.dir 'web/src'
+    inputs.dir 'web/public'
+    inputs.files 'web/index.html', 'web/vite.config.js', 'web/package.json', 'web/package-lock.json'
+    outputs.dir 'web/dist'
+}
+
+tasks.named('run') { dependsOn 'buildWeb' }
+tasks.named('assemble') { dependsOn 'buildWeb' }

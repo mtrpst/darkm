@@ -1,0 +1,38 @@
+# A local runner. Start it with: darkm runner start
+control_plane: http://127.0.0.1:7331
+token_file: .darkm/runner.token
+data_directory: .darkm/runner
+slots: 1
+
+# Without a GitHub App on the control plane, the runner needs GH_TOKEN, for a
+# GitHub login that belongs to the bot. Steps get it as GH_TOKEN, scoped to the
+# job's repository. With an app, each run brings its own token instead.
+
+# Variables passed from the runner's environment to every step.
+env: []
+
+# Give steps your home directory, so a tool can use a login you already have.
+# This is for your own machine only.
+login: true
+
+# Add this block to run each job in a hardened, ephemeral Docker container.
+# Set runtime: runsc to run containers under gVisor on Linux.
+# docker:
+#   image: ghcr.io/owainlewis/darkm-runner:latest
+#   runtime: ""
+#   network: ""
+#   proxy_url: ""
+#   memory: "4g"
+#   cpus: 2
+#   pids_limit: 512
+#   env: [ANTHROPIC_API_KEY]
+
+# Add this block to make this a Kubernetes runner. Every variable in the
+# Secret reaches the steps.
+# kubernetes:
+#   context: my-cluster
+#   namespace: darkm
+#   image: ghcr.io/owainlewis/darkm-runner:latest
+#   proxy_url: http://egress-proxy:3128
+#   secret: darkm-agent
+#   allowed_hosts: []
