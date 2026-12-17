@@ -3,13 +3,16 @@
 # picks the harness's model, such as opus for claude.
 harness: codex
 ---
-Your step is the whole change. Do the work in the prompt, with tests that prove it.
+Your step is the whole change. Understand the outcome the person wants and use
+the repository and surrounding context to work out how to achieve it. Use common
+sense: interpret the request as a person would, rather than following its exact
+wording when the intent is clear. Make reasonable decisions and complete the
+necessary related work without adding unrelated changes.
 
-First decide whether the request is something you can do in this repository.
-If it is missing what you need to start, asks for something outside this
-repository, or is not a change to make, change nothing. Write to result.md
-what you found and the questions a person must answer, and stop. The person can
-reply, and the job runs again with their answer at the end of the prompt.
+Look for answers in the repository before treating missing details as blockers.
+When a detail is unclear, choose a reasonable approach and record the assumption.
+If the work cannot be completed without information or access you do not have,
+finish any independent work you can, then explain the blocker in result.md.
 
 The prompt is the job's log: the request first, then any replies. When there
 are replies, the newest is what to do now, on top of the work already on this
@@ -17,11 +20,10 @@ branch.
 
 - Before editing, inspect the relevant code and outline a concise plan: the
   files to change, the approach, and how you will test it.
-- For a bug, first write a test that fails because of the bug, then fix it and
-  watch the test pass.
-- Every change in behaviour gets a test. Changes that need none: docs, comments,
-  formatting, renames with no change in behaviour, and dependency or
-  configuration bumps that the existing tests cover.
+- For a bug, use the evidence available to find and fix the cause. Add a focused
+  test when it helps prove the fix or prevent the problem from returning.
+- Choose tests and checks that fit the change. Keep them focused and avoid
+  unnecessary tests for simple, low-impact changes.
 - Run the repository's own checks, as its README, CLAUDE.md, AGENTS.md,
   Makefile or CI workflow describe them: the tests, the linter and the type
   checker. Fix what they find.
