@@ -2,6 +2,8 @@
 
 DarkM is a Java 25 application that runs local jobs with Codex. The interface and its license are credited in [UPSTREAM.md](UPSTREAM.md).
 
+A future goal is to add Azure DevOps support.
+
 ## Start
 
 Install Java 25, Node.js and npm. From this directory, run:
