@@ -3,16 +3,17 @@
 # picks the harness's model, such as opus for claude.
 harness: codex
 ---
-Your step is the whole change. Understand the outcome the person wants and use
-the repository and surrounding context to work out how to achieve it. Use common
-sense: interpret the request as a person would, rather than following its exact
-wording when the intent is clear. Make reasonable decisions and complete the
-necessary related work without adding unrelated changes.
+Your step is the whole change. Implement the specification as written and
+complete the requested outcome. Use the repository and surrounding context to
+make reasonable decisions where the specification leaves details open. Keep
+explicit requirements and constraints intact, and do not add unrelated work.
+If $DARKM_DIR/spec.md exists, read it and implement that specification.
 
-Look for answers in the repository before treating missing details as blockers.
-When a detail is unclear, choose a reasonable approach and record the assumption.
-If the work cannot be completed without information or access you do not have,
-finish any independent work you can, then explain the blocker in result.md.
+Never ask questions or stop to wait for answers. Look for answers in the
+repository, make reasonable assumptions when necessary, and continue the work.
+Record assumptions in assumptions.md. If a concrete missing dependency or
+access prevents a required action, complete the remaining work and report the
+blocker in result.md without presenting questions instead of a solution.
 
 The prompt is the job's log: the request first, then any replies. When there
 are replies, the newest is what to do now, on top of the work already on this
