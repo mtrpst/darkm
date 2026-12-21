@@ -50,6 +50,8 @@ test("retryPrefill maps a failed job onto the form", () => {
   const filled = retryPrefill(detail, { repositories: ["example/app"], pipelines: [{ name: "ship" }] });
   assert.deepEqual(filled, {
     id: "t_9",
+    provider: "github",
+    project: "",
     repo: "example/app",
     baseBranch: "develop",
     pipeline: "ship",
@@ -66,12 +68,22 @@ test("retryPrefill leaves out what the form no longer offers and unset fields", 
   const bare = { ticket: { id: "t_2", state: "failed", repo: "gone/repo", agent: "old", harness: "retired-harness" }, entries: [], runs: [] };
   const filled = retryPrefill(bare, { repositories: ["example/app"], pipelines: [{ name: "ship" }] });
   assert.equal(filled.repo, "");
+  assert.equal(filled.provider, "github");
+  assert.equal(filled.project, "");
   assert.equal(filled.pipeline, "");
   assert.equal(filled.harness, "");
   assert.equal(filled.model, "");
   assert.equal(filled.prompt, "---\nPrevious attempt failed (job t_2)\n---");
   assert.equal(retryPrefill(null), null);
   assert.equal(retryPrefill({ ticket: {} }), null);
+});
+
+test("retryPrefill keeps a configured Azure DevOps target", () => {
+  const azure = { ...detail, ticket: { ...detail.ticket, provider: "azure_devops", project: "Velos", repo: "yocto" } };
+  const filled = retryPrefill(azure, { targets: [{ provider: "azure_devops", project: "Velos", repo: "yocto" }] });
+  assert.equal(filled.provider, "azure_devops");
+  assert.equal(filled.project, "Velos");
+  assert.equal(filled.repo, "yocto");
 });
 
 test("retryPrefill keeps the prompt of a job that did not fail and flags unfixable ones", () => {

@@ -33,11 +33,54 @@ class JobsTest {
             ObjectNode request = json.createObjectNode().put("key", "one").put("pipeline", "default").put("prompt", "Test");
             request.putObject("vars").put("repo", "owner/test");
             String id = jobs.start(request).path("id").asText();
+            assertEquals("github", store.get("job", id).path("provider").asText());
             assertEquals(id, jobs.start(request).path("id").asText());
             waitForState(store, id, "waiting");
             jobs.handle("POST", "/api/v1/tickets/" + id + "/approve", Map.of(), json.createObjectNode());
             waitForState(store, id, "done");
             assertEquals(2, store.list("run").size());
+        }
+    }
+
+    @Test void azureTargetAndProviderAreStoredOnTheJob() throws Exception {
+        Files.createDirectories(directory.resolve("factory/pipelines"));
+        Files.writeString(directory.resolve("config.yaml"), """
+                server:
+                  factory: factory
+                  local_workers: 0
+                azure_devops:
+                  organization: example
+                  projects:
+                    Velos:
+                      repositories: [yocto]
+                """);
+        Files.writeString(directory.resolve("runner.yaml"), "slots: 1\n");
+        Files.writeString(directory.resolve("factory/pipelines/default.yaml"), "steps: [{name: checkout, run: echo checkout}, {name: work, run: echo done}]\n");
+        DarkMConfig config = DarkMConfig.load(directory.resolve("config.yaml"), Path.of("runner.yaml"));
+        try (Store store = new Store(directory.resolve("azure-target.db")); Jobs jobs = new Jobs(store, config, directory.resolve("state"))) {
+            ObjectNode request = json.createObjectNode().put("provider", "azure_devops").put("project", "Velos")
+                    .put("pipeline", "default").put("prompt", "Use the selected Azure target");
+            request.putObject("vars").put("repo", "yocto");
+            ObjectNode job = jobs.start(request);
+            assertEquals("azure_devops", job.path("provider").asText());
+            assertEquals("Velos", job.path("project").asText());
+            assertEquals("yocto", job.path("repo").asText());
+            Path workspace = directory.resolve("state/jobs").resolve(job.path("id").asText()).resolve(job.path("work_directory").asText()).resolve("workspace");
+            Files.createDirectories(workspace);
+            ObjectNode failed = store.get("job", job.path("id").asText()).put("state", "failed");
+            store.put("job", job.path("id").asText(), failed);
+            ObjectNode run = store.list("run").getFirst().put("status", "failed").put("current_step", "work");
+            store.put("run", run.path("id").asText(), run);
+            jobs.handle("POST", "/api/v1/tickets/" + job.path("id").asText() + "/rerun", Map.of(), json.createObjectNode().put("from_step", "work"));
+            ObjectNode retried = store.get("job", job.path("id").asText());
+            assertEquals("azure_devops", retried.path("provider").asText());
+            assertEquals("Velos", retried.path("project").asText());
+            assertEquals("yocto", retried.path("repo").asText());
+            assertThrows(IllegalArgumentException.class, () -> {
+                ObjectNode invalid = request.deepCopy();
+                invalid.put("project", "Other");
+                jobs.start(invalid);
+            });
         }
     }
 

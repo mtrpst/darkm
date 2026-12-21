@@ -43,7 +43,7 @@ function JobRow({ ticket, running }) {
   return <tr>
     <td className="job-title"><a href={jobHref(ticket.id)}>{ticket.title || ticket.id}</a></td>
     <td className="job-detail job-source"><Source source={ticket.source} /></td>
-    <td className="job-detail">{ticket.repo}</td>
+    <td className="job-detail">{ticket.provider === "azure_devops" ? `${ticket.project}/${ticket.repo}` : ticket.repo}</td>
     <td className="job-detail job-preset">{ticket.pipeline || ticket.preset || ticket.agent}</td>
     <td className="job-pr"><PRChip ticket={ticket} /></td>
     <td className="job-risk"><RiskBadge ticket={ticket} /></td>

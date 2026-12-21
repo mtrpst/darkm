@@ -48,7 +48,7 @@ export function ForemanPage() {
       {!messages.length && <div className="foreman-welcome"><MessageSquare aria-hidden="true"/><h2>Start with a goal</h2><p>Describe a change, a bug, or a question about your project.</p></div>}
       {messages.map((message, index) => <article className={`foreman-message foreman-${message.role}`} key={`${message.created_at || "message"}-${index}`}><div className="foreman-role">{message.role === "user" ? "You" : "Foreman"}</div><div style={{ whiteSpace: "pre-wrap" }}>{message.text}</div>{message.job_id && <a href={jobHref(message.job_id)}>Open job {message.job_id} →</a>}</article>)}
       {Object.entries(proposals).map(([id, action]) => <article className="foreman-message" key={id}>
-        <strong>{action.type === "retry" ? `Retry ${action.job_id} from ${action.step}` : `${action.repo} · ${action.pipeline}`}</strong>
+        <strong>{action.type === "retry" ? `Retry ${action.job_id} from ${action.step}` : `${action.provider === "azure_devops" ? `Azure DevOps · ${action.project}/${action.repo}` : action.repo} · ${action.pipeline}`}</strong>
         {action.work_item_number && <div>Work item #{action.work_item_number}</div>}
         <p style={{ whiteSpace: "pre-wrap" }}>{action.type === "retry" ? action.feedback : action.task}</p>
         <button disabled={busy} onClick={() => decide(id, true)}>{action.type === "retry" ? "Approve retry" : "Approve and start"}</button>{" "}

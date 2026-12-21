@@ -805,7 +805,8 @@ export function JobView({ detail, role = "admin", error = "", onRetry, retrying 
     <dl className="job-facts">
       <div><dt>Source</dt><dd className="job-source"><Source source={ticket.source} />{original && <a href={original} target="_blank" rel="noreferrer">{sourceLinkText(original)}<ArrowUpRight className="size-3.5" aria-hidden="true" /></a>}</dd></div>
       {parentID && <div><dt>Parent job</dt><dd><a className="job-parent-link" href={jobHref(parentID)}>{parentID}</a></dd></div>}
-      <div><dt>Repository</dt><dd>{ticket.repo}</dd></div>
+      {ticket.provider === "azure_devops" && <div><dt>Provider</dt><dd>Azure DevOps</dd></div>}
+      <div><dt>Repository</dt><dd>{ticket.provider === "azure_devops" ? `${ticket.project}/${ticket.repo}` : ticket.repo}</dd></div>
       {ticket.work_item_number && <div><dt>Azure DevOps work item</dt><dd>#{ticket.work_item_number}</dd></div>}
       {ticket.base_branch && <div><dt>Base branch</dt><dd><code>{ticket.base_branch}</code></dd></div>}
       <div><dt>Pipeline</dt><dd>{ticket.pipeline || ticket.preset || ticket.agent}</dd></div>

@@ -36,8 +36,13 @@ public final class ForemanActions {
                 if (pipeline.hasNonNull("description")) summary.set("description", pipeline.get("description"));
             });
             var repos = result.putArray("repositories");
-            for (JsonNode repo : config.config().path("github").path("repositories")) repos.add(repo.asText());
-            for (ObjectNode project : store.list("project")) if (!repos.toString().contains(project.path("repo").asText())) repos.add(project.path("repo").asText());
+            for (JsonNode repo : config.config().path("github").path("repositories")) repos.addObject().put("provider", "github").put("repo", repo.asText());
+            for (ObjectNode saved : store.list("project")) {
+                String repo = saved.path("repo").asText();
+                if (!repos.toString().contains(repo)) repos.addObject().put("provider", "github").put("repo", repo);
+            }
+            for (DarkMConfig.AzureTarget target : config.azureTargets()) repos.addObject().put("provider", "azure_devops")
+                    .put("project", target.project()).put("repo", target.repository());
             var recent = result.putArray("recent_jobs");
             List<ObjectNode> all = store.list("job");
             for (int i = 0; i < Math.min(20, all.size()); i++) {
@@ -46,6 +51,8 @@ public final class ForemanActions {
                         .put("pipeline", job.path("pipeline").asText()).put("state", job.path("state").asText())
                         .put("task", job.path("title").asText());
                 if (job.hasNonNull("work_item_number")) item.set("work_item_number", job.get("work_item_number"));
+                if (job.hasNonNull("provider")) item.set("provider", job.get("provider"));
+                if (job.hasNonNull("project")) item.set("project", job.get("project"));
                 if (job.hasNonNull("error")) item.put("failure", job.path("error").asText());
                 ObjectNode run = store.get("run", job.path("current_run").asText());
                 if (run != null) {
@@ -70,7 +77,10 @@ public final class ForemanActions {
             String type = value(action, "type");
             if (type.equals("start")) {
                 ObjectNode request = JSON.createObjectNode().put("pipeline", value(action, "pipeline"))
-                        .put("prompt", value(action, "task")).put("source", "foreman");
+                        .put("prompt", value(action, "task")).put("source", "foreman")
+                        .put("provider", value(action, "provider").isBlank() ? "github" : value(action, "provider"));
+                String project = value(action, "project");
+                if (!project.isBlank()) request.put("project", project);
                 request.putObject("vars").put("repo", value(action, "repo"));
                 String wi = value(action, "work_item_number");
                 if (!wi.isBlank()) request.put("work_item_number", wi);

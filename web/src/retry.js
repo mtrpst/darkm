@@ -55,7 +55,7 @@ export function retryPrompt(original = "", block = "") {
 // retryPrefill maps GET /api/v1/tickets/<id> to the New job form. A repository
 // or pipeline the form no longer offers is left out, so the form keeps its own
 // default instead of holding a value it cannot show.
-export function retryPrefill(detail, { repositories = [], pipelines = [] } = {}) {
+export function retryPrefill(detail, { repositories = [], targets = [], pipelines = [] } = {}) {
   const ticket = detail?.ticket;
   if (!ticket?.id) return null;
   const entries = detail.entries || [];
@@ -65,9 +65,15 @@ export function retryPrefill(detail, { repositories = [], pipelines = [] } = {})
     ? retryPrompt(original, retryBlock({ id: ticket.id, step: failedStep(detail.runs), reason: failureReason(entries) }))
     : original;
   const pipeline = ticket.pipeline || ticket.preset || ticket.agent || "";
+  const provider = ticket.provider || "github";
+  const project = ticket.project || "";
+  const targetAvailable = targets.some(target => target.provider === provider && target.project === project && target.repo === ticket.repo);
+  const repositoryAvailable = provider === "github" && repositories.includes(ticket.repo);
   return {
     id: ticket.id,
-    repo: repositories.includes(ticket.repo) ? ticket.repo : "",
+    provider: targetAvailable || repositoryAvailable ? provider : "github",
+    project: targetAvailable ? project : "",
+    repo: targetAvailable || repositoryAvailable ? ticket.repo : "",
     baseBranch: ticket.base_branch || "",
     pipeline: pipelines.some(item => item.name === pipeline) ? pipeline : "",
     harness: supportedHarnesses.includes(ticket.harness) ? ticket.harness : "",

@@ -79,6 +79,11 @@ public final class ConfigEndpoints {
         ObjectNode result = JSON.createObjectNode();
         result.set("repositories", repositoryNames());
         result.put("name", "local");
+        ArrayNode targets = result.putArray("targets");
+        for (JsonNode name : repositoryNames()) targets.addObject().put("provider", "github").put("project", "").put("repo", name.asText());
+        for (DarkMConfig.AzureTarget target : config.azureTargets()) {
+            targets.addObject().put("provider", "azure_devops").put("project", target.project()).put("repo", target.repository());
+        }
         return result;
     }
 
