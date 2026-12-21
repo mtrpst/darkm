@@ -6,9 +6,10 @@ Jobs can use GitHub repositories or configured Azure DevOps projects and reposit
 
 ## Start
 
-Install Java 25, Node.js and npm. From this directory, run:
+Install Java 25, Node.js and npm. From this directory, copy the example on first use, then start DarkM. The copy command preserves an existing local configuration. Git ignores `config.yaml`.
 
 ```sh
+cp -n config.example.yaml config.yaml
 ./gradlew run
 ```
 

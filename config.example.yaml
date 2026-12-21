@@ -29,13 +29,12 @@ github:
   #   id: 123456
   #   private_key_file: .darkm/github-app.pem
 
-# Azure DevOps repositories available to individual jobs. The control plane
-# reads a PAT from the named environment variable; never put the PAT here.
+# Azure DevOps repositories available to individual jobs. DarkM uses the Entra
+# sign-in cached by Azure CLI for the OS user that runs DarkM.
 # Required permissions are View work items, Edit work items, Read, Contribute,
 # and Contribute to pull requests. Do not grant policy bypass or force-push.
 # azure_devops:
 #   organization: your-organization
-#   token_env: AZURE_DEVOPS_TOKEN
 #   projects:
 #     Project name:
 #       repositories: [repository-name]
