@@ -17,7 +17,6 @@ const AutomationsPage = lazy(() => import("./automations-view.jsx").then(m => ({
 const DashboardPage = lazy(() => import("./dashboard-page.jsx").then(m => ({ default: m.DashboardPage })));
 const JobPage = lazy(() => import("./job-page.jsx").then(m => ({ default: m.JobPage })));
 const JobsPage = lazy(() => import("./jobs-page.jsx").then(m => ({ default: m.JobsPage })));
-const NewJobPage = lazy(() => import("./new-job-page.jsx").then(m => ({ default: m.NewJobPage })));
 const RunnersPage = lazy(() => import("./runners.jsx").then(m => ({ default: m.RunnersPage })));
 const SettingsPage = lazy(() => import("./settings-page.jsx").then(m => ({ default: m.SettingsPage })));
 const ForemanPage = lazy(() => import("./foreman-page.jsx").then(m => ({ default: m.ForemanPage })));
@@ -25,7 +24,7 @@ const ForemanPage = lazy(() => import("./foreman-page.jsx").then(m => ({ default
 const pollMillis = 2000;
 const emptyStatus = { runners: [], queue: null };
 const defaultAuthStatus = { methods: [], token_signin_enabled: true };
-const navigation = [["foreman", MessageSquare, "Foreman"], ["dashboard", ChartColumn, "Dashboard"], ["jobs", Rows3, "Jobs"], ["automations", CalendarClock, "Automations"], ["runners", Server, "Runners"], ["settings", Settings2, "Settings"]];
+const navigation = [["foreman", MessageSquare, "Foreman"], ["jobs", Rows3, "Jobs"], ["dashboard", ChartColumn, "Dashboard"], ["automations", CalendarClock, "Automations"], ["runners", Server, "Runners"], ["settings", Settings2, "Settings"]];
 
 // followRedirect moves an old address, such as #/setup, to where it lives now,
 // in place, so Back does not return to it. It returns the hash to show.
@@ -250,9 +249,8 @@ function App() {
     <main className="app-main">
       <RouteErrorBoundary resetKey={`${route.view}:${route.jobID || route.page || ""}`}>
         <Suspense fallback={<PageRouteSkeleton />}>
-          {route.view === "jobs" && <JobsPage runners={status.runners} role={role} onSignedOut={signedOut} />}
+          {route.view === "jobs" && <JobsPage runners={status.runners} role={role} create={route.create} retryID={route.retryID} onSignedOut={signedOut} />}
           {route.view === "automations" && <AutomationsPage runners={status.runners} role={role} onSignedOut={signedOut} />}
-          {route.view === "new" && role !== "viewer" && <NewJobPage key={route.retryID || "new"} role={role} retryID={route.retryID} onSignedOut={signedOut} />}
           {route.view === "job" && <JobPage key={route.jobID} jobID={route.jobID} role={role} onSignedOut={signedOut} />}
           {route.view === "dashboard" && <DashboardPage role={role} onSignedOut={signedOut} />}
           {route.view === "foreman" && <ForemanPage onSignedOut={signedOut} />}

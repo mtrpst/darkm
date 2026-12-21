@@ -83,9 +83,9 @@ test("retryPrefill keeps the prompt of a job that did not fail and flags unfixab
 
 test("#/new?retry=<id> is a route and survives encoding", () => {
   assert.equal(retryHref("t_1"), "#/new?retry=t_1");
-  assert.deepEqual(routeFromHash(retryHref("t a/b")), { view: "new", jobID: "", retryID: "t a/b" });
-  assert.deepEqual(routeFromHash("#/new?retry="), { view: "new", jobID: "" });
-  assert.deepEqual(routeFromHash("#/new"), { view: "new", jobID: "" });
+  assert.deepEqual(routeFromHash(retryHref("t a/b")), { view: "jobs", jobID: "", create: true, retryID: "t a/b" });
+  assert.deepEqual(routeFromHash("#/new?retry="), { view: "jobs", jobID: "", create: true, retryID: "" });
+  assert.deepEqual(routeFromHash("#/new"), { view: "jobs", jobID: "", create: true, retryID: "" });
   assert.equal(redirectFor("#/new?retry=t_1", "viewer"), "#/jobs");
   assert.equal(redirectFor("#/new?retry=t_1", "admin"), "");
 });

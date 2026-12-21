@@ -2,8 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { jobHref, redirectFor, routeFromHash, settingsHref } from "./routes.js";
 
-test("the dashboard, jobs, automations, the new job form and runners are addressable", () => {
-  for (const view of ["dashboard", "jobs", "automations", "new", "runners"]) assert.deepEqual(routeFromHash(`#/${view}`), { view, jobID: "" });
+test("the dashboard, jobs, automations and runners are addressable", () => {
+  for (const view of ["dashboard", "jobs", "automations", "runners"]) assert.deepEqual(routeFromHash(`#/${view}`), { view, jobID: "" });
+});
+
+test("legacy new job links open creation inside Jobs, including retry prefill", () => {
+  assert.deepEqual(routeFromHash("#/new"), { view: "jobs", jobID: "", create: true, retryID: "" });
+  assert.deepEqual(routeFromHash("#/new?retry=t_123"), { view: "jobs", jobID: "", create: true, retryID: "t_123" });
 });
 
 test("each Settings page has its own route", () => {
