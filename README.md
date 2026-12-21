@@ -16,7 +16,24 @@ The Gradle wrapper builds the interface on first start. The app reads `config.ya
 
 The server stores its own data in `.darkm/darkm.db` and does not migrate or modify the original database. Set `server.local_workers` in `config.yaml` to control how many jobs can run at once. If omitted, the existing `slots` in `runner.yaml` is used. A value of `0` disables local workers.
 
-GitHub access requires `gh` and its normal login or `GH_TOKEN`. Azure DevOps access uses the organization and project/repository allowlist in `config.yaml`, plus a PAT supplied to the control plane through the configured `token_env` environment variable. Azure jobs read work items, open Azure Repos pull requests, associate the work item with the PR, and record the PR URL in its history. Grant only View work items, Edit work items, Read, Contribute, and Contribute to pull requests; do not grant policy bypass or force-push. Codex must be on the path. Set `runner.yaml`'s `login: true` to use your local Codex login, or list other required environment variables under `env`. Factory scripts use the `darkm` command and `DARKM_` environment variables.
+GitHub access requires `gh` and its normal login or `GH_TOKEN`. Azure DevOps uses the Entra sign-in cached by Azure CLI for the OS user that runs DarkM. Codex must be on the path. Set `runner.yaml`'s `login: true` to use your local Codex login, or list other required environment variables under `env`. Factory scripts use the `darkm` command and `DARKM_` environment variables.
+
+## Enable Azure DevOps
+
+1. Uncomment the `azure_devops` section in `config.yaml`. Replace the example names with your organization, project and repositories. For `https://dev.azure.com/example-org/example-project`, use the following format.
+
+   ```yaml
+   azure_devops:
+     organization: example-org
+     projects:
+       example-project:
+         repositories: [example-api, example-web]
+   ```
+
+2. Run `az login` as the same OS user that runs DarkM. The signed-in account needs permission to view and edit work items, read and contribute code, and create pull requests. Leave policy bypass and force-push disabled.
+3. Restart DarkM to load the configuration, then open **Jobs → New job → Provider → Azure DevOps**, choose your project and repository, and enter the work item number if required. GitHub remains the default.
+
+DarkM asks Azure CLI for a short-lived Entra access token for each Azure DevOps API or Git operation. Keep the Azure CLI sign-in under the same OS user as DarkM. The repository list controls what appears in the form.
 
 ## Work item numbers and failed steps
 
@@ -41,4 +58,4 @@ The later agent requests a return with `darkm return "what must change" "why"` a
 
 ## Current limits
 
-This is an early implementation. Remote workers, Azure DevOps, Linear, GitHub Issues intake, other agent harnesses, team management, and the original command-line interface are not included. Some upstream web controls are still visible but not implemented. GitHub merge monitoring is conservative and waits when it cannot verify checks. Local worker gates keep their workspace on disk while waiting.
+This is an early implementation. Remote workers, Linear, GitHub Issues intake, other agent harnesses, team management, and the original command-line interface are not included. Some upstream web controls are still visible but not implemented. GitHub merge monitoring is conservative and waits when it cannot verify checks. Local worker gates keep their workspace on disk while waiting.
