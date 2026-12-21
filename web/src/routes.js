@@ -1,6 +1,6 @@
 import { defaultSettingsPage, settingsPages, visibleSettingsPages } from "./settings.js";
 
-const pages = new Set(["dashboard", "jobs", "automations", "new", "runners"]);
+const pages = new Set(["dashboard", "foreman", "jobs", "automations", "new", "runners"]);
 const settingsPageNames = new Set(settingsPages.map(([page]) => page));
 const legacySettingsPages = new Map([
   ["presets", "factory"],
@@ -32,7 +32,7 @@ export function routeFromHash(hash, role = "admin") {
     const fallback = defaultSettingsPage(role);
     return { view: "settings", jobID: "", page: settingsPageNames.has(page) && allowed.has(page) ? page : fallback };
   }
-  return { view: pages.has(value) ? value : "dashboard", jobID: "" };
+  return { view: pages.has(value) ? value : "foreman", jobID: "" };
 }
 
 // redirectFor is the hash a route moved to, or "" when it has not moved. The

@@ -1,4 +1,5 @@
 import React, { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { ReturnPaths } from "./return-paths.jsx";
 import { Check, ChevronRight, CircleAlert, CirclePause, Copy, ExternalLink, FileCode2, GitFork, LoaderCircle, Plus, RefreshCw, ShieldCheck, ShieldOff, Terminal, Trash2, X, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ErrorBanner } from "@/components/ui/error-banner";
@@ -621,14 +622,14 @@ function PipelineCard({ pipeline, isDefault, agentsByName, linkedAutomations = [
       {pipeline.description && <p className="ticket-meta">{pipeline.description}</p>}
     </div>
     <section className="pipeline preset-pipeline" aria-label={`Pipeline for ${pipeline.name}`}>
-      <ol className="preset-step-list" aria-label={`Steps of ${pipeline.name}`}>{pipeline.steps.map((step, index) => {
+      <ReturnPaths steps={pipeline.steps}><ol className="preset-step-list" aria-label={`Steps of ${pipeline.name}`}>{pipeline.steps.map((step, index) => {
         const kind = stepKind(step);
         const kindText = stepKindLabel(step);
         const stepTimeout = durationShort(step.timeout_millis || step.gate?.timeout_millis);
         const preview = stepNodePreview(step);
         const selected = selectedIndex === index;
         const overridden = (step.agents || []).some(agent => agentOverridden(agent, agentsByName.get(agent.name)));
-        return <li key={`${step.name}-${index}`} data-kind={kind} data-selected={selected || undefined}>
+        return <li key={`${step.name}-${index}`} data-kind={kind} data-selected={selected || undefined} data-return-step={pipeline.steps.some(item => item.return_to) ? step.name : undefined}>
           {index > 0 && <span className="pipeline-edge" aria-hidden="true" />}
           <button type="button" className="pipeline-node preset-pipeline-node" aria-expanded={selected} onClick={() => toggleStep(index)} aria-label={`Inspect step ${index + 1}, ${step.name} (${kindText})`}>
             <span className="preset-step-number" aria-hidden="true">{index + 1}</span>
@@ -646,7 +647,7 @@ function PipelineCard({ pipeline, isDefault, agentsByName, linkedAutomations = [
               : preview && <span className="pipeline-shell-cmd" title={preview}>{preview}</span>}
           </button>
         </li>;
-      })}</ol>
+      })}</ol></ReturnPaths>
     </section>
     {(inputs.length > 0 || onMerge.length > 0 || linkedAutomations.length > 0) && <dl className="preset-meta" aria-label={`Metadata for ${pipeline.name}`}>
       {inputs.length > 0 && <div className="preset-meta-row">

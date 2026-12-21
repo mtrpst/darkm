@@ -379,6 +379,10 @@ span.retry-as-new { display: inline-flex; }
 .pipeline ol { display: flex; width: max-content; min-width: 100%; align-items: stretch; margin: 0; padding: 4px; list-style: none; }
 .pipeline li { display: flex; flex: 1 0 auto; align-items: stretch; }
 .pipeline-edge { display: block; width: 8px; height: 1.5px; flex: none; align-self: center; background: var(--border); }
+.return-paths { position: relative; width: max-content; min-width: 100%; }
+.return-paths-lines { position: absolute; inset: 0 0 auto; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.return-paths-lines path { fill: none; stroke: var(--info); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.return-paths-lines text { fill: var(--foreground); font-size: 10px; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
 .pipeline-compact { border-color: var(--border-subtle); background: var(--background); box-shadow: none; padding: 6px; }
 .pipeline-compact .pipeline-node { padding: 5px 8px; }
 .pipeline li[data-state="succeeded"] + li .pipeline-edge, .pipeline li[data-state="succeeded"] + li[data-state] .pipeline-edge, .pipeline li[data-state="approved"] + li .pipeline-edge, .pipeline li[data-state="approved"] + li[data-state] .pipeline-edge { background: color-mix(in srgb, var(--success) 50%, var(--border)); }
@@ -466,6 +470,8 @@ span.retry-as-new { display: inline-flex; }
 .new-job-actions .field-hint { margin: 0; }
 .preset-about { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted-foreground); }
 .preset-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.preset-return-preview { max-width: 100%; overflow-x: auto; }
+.preset-steps-returns { width: max-content; flex-wrap: nowrap; }
 .preset-steps li { display: flex; align-items: center; }
 .preset-steps li span { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; color: var(--muted-foreground); background: var(--muted); border-radius: 6px; padding: 1px 7px; }
 .preset-steps li + li::before { content: "→"; margin-right: 6px; color: var(--faint); }
@@ -1057,3 +1063,42 @@ span.retry-as-new { display: inline-flex; }
 @media (prefers-reduced-motion: reduce) {
   .skeleton { animation: none; background: var(--muted); }
 }
+.foreman-page { max-width: 1180px; margin: auto; }
+.foreman-page .page-head { margin-bottom: 24px; }
+.foreman-page h1 { font-size: 1.8rem; margin: 4px 0; }
+.foreman-layout { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 20px; min-height: min(72vh, 760px); }
+.foreman-chat,.foreman-jobs { border: 1px solid #b0bec5; border-radius: 8px; background: #fff; box-shadow: 0 1px 3px rgb(2 58 79 / 10%); }
+.foreman-chat { display:flex; flex-direction:column; height:min(72vh, 760px); min-height:540px; overflow:hidden; color:#424242; }
+.foreman-messages { flex:1; min-height:0; overflow:auto; padding:24px; }
+.foreman-welcome { text-align:center; margin:15vh auto 0; max-width:360px; color:var(--muted-foreground); }
+.foreman-welcome svg { color:var(--primary); width:28px; height:28px; }
+.foreman-welcome h2 { color:var(--foreground); }
+.foreman-message { max-width:82%; margin:0 0 20px; line-height:1.55; overflow-wrap:anywhere; }
+.foreman-user { margin-left:auto; background:#f2f8f9; padding:14px 16px; border-radius:8px; border-left:3px solid #039be5; }
+.foreman-role { font-size:.75rem; font-weight:650; color:var(--muted-foreground); margin-bottom:5px; }
+.foreman-message a { display:inline-block; margin-top:8px; color:var(--primary); }
+.foreman-working { color:var(--muted-foreground); display:flex; align-items:center; gap:8px; }
+.foreman-compose { display:grid; grid-template-columns:1fr 42px; gap:8px; border-top:1px solid var(--border); padding:14px; }
+.foreman-compose textarea { resize:vertical; min-height:72px; border:1px solid #b0bec5; border-radius:5px; background:#fff; color:#424242; padding:12px; font:inherit; }
+.foreman-compose button { align-self:start; border:0; border-radius:5px; background:#039be5; color:white; padding:10px; }
+.foreman-compose button:disabled { opacity:.45; }
+.foreman-compose small { grid-column:1/-1; color:var(--muted-foreground); }
+.foreman-jobs { padding:18px; align-self:start; }
+.foreman-jobs h2 { font-size:1rem; margin:0 0 14px; }
+.foreman-jobs p { color:var(--muted-foreground); font-size:.9rem; }
+.foreman-job { display:grid; gap:5px; padding:12px 0; border-bottom:1px solid var(--border); color:inherit; text-decoration:none; }
+.foreman-job strong { font-size:.88rem; }
+.foreman-job span { color:var(--muted-foreground); font-size:.78rem; }
+.foreman-all-jobs { display:inline-block; margin-top:16px; color:#0288d1; }
+/* Foreman panels use the Velos white and blue-grey surface palette inside the dark app shell. */
+.foreman-chat, .foreman-chat :is(h1,h2,h3,p,small,strong,span,div,label) { color:#424242; }
+.foreman-chat :is(.foreman-role,.foreman-working,.foreman-compose small) { color:#546e7a; }
+.foreman-chat .foreman-welcome h2 { color:#023a4f; }
+.foreman-chat .foreman-welcome p { color:#546e7a; }
+.foreman-chat .foreman-message a, .foreman-chat .foreman-all-jobs { color:#0277bd; }
+.foreman-chat .foreman-compose textarea { color:#424242; }
+.foreman-chat .foreman-compose textarea::placeholder { color:#607d8b; opacity:1; }
+.foreman-jobs, .foreman-jobs :is(h2,p,strong,span,a) { color:#424242; }
+.foreman-jobs :is(p,.foreman-job span) { color:#546e7a; }
+.foreman-jobs :is(a,.foreman-all-jobs) { color:#0277bd; }
+@media(max-width:800px) { .foreman-layout { grid-template-columns:1fr; } .foreman-chat { min-height:58vh; } }

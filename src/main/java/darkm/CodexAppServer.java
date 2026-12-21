@@ -1,0 +1,127 @@
+package darkm;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.TimeUnit;
+
+/** Small JSON-RPC client for one persistent local Codex app-server process. */
+public final class CodexAppServer implements AutoCloseable {
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private Process process;
+    private BufferedReader reader;
+    private BufferedWriter writer;
+    private long nextId;
+    private String threadId;
+
+    public String open(String resumeThreadId) throws Exception {
+        if (process != null && process.isAlive() && resumeThreadId != null && resumeThreadId.equals(threadId)) return threadId;
+        ensureStarted();
+        ObjectNode params = JSON.createObjectNode().put("model", "gpt-6-luna").put("approvalPolicy", "never").put("sandbox", "read-only");
+        // Codex merges MCP settings, so an empty map leaves the user's servers enabled.
+        JsonNode servers = request("config/read", JSON.createObjectNode()).required("config").required("mcp_servers");
+        ObjectNode overrides = params.putObject("config").putObject("mcp_servers");
+        servers.fieldNames().forEachRemaining(name -> {
+            ObjectNode server = overrides.putObject(name);
+            if (name.equals("AzureDevOps")) {
+                server.putArray("enabled_tools").add("core_list_projects").add("wit_work_item").add("wit_query")
+                        .add("search_workitem").add("search_code").add("repo_repository").add("repo_file")
+                        .add("repo_branch").add("repo_search_commits").add("repo_pull_request").add("repo_pull_request_thread");
+            } else server.put("enabled", false);
+        });
+        if (resumeThreadId != null && !resumeThreadId.isBlank()) {
+            params.put("threadId", resumeThreadId);
+            JsonNode result = request("thread/resume", params);
+            threadId = result.path("thread").path("id").asText(resumeThreadId);
+        } else {
+            JsonNode result = request("thread/start", params);
+            threadId = result.path("thread").path("id").asText();
+        }
+        if (threadId == null || threadId.isBlank()) throw new IllegalStateException("Codex did not return a thread id");
+        return threadId;
+    }
+
+    public String turn(String prompt) throws Exception {
+        if (threadId == null || threadId.isBlank()) throw new IllegalStateException("Open a Codex thread first");
+        long id = ++nextId;
+        ObjectNode params = JSON.createObjectNode().put("threadId", threadId).put("model", "gpt-6-luna").put("approvalPolicy", "never");
+        params.putArray("input").addObject().put("type", "text").put("text", prompt);
+        send(id, "turn/start", params);
+        StringBuilder answer = new StringBuilder();
+        while (true) {
+            JsonNode message = readMessage();
+            if (message.has("id") && message.path("id").asLong(-1) == id) {
+                if (message.has("error")) throw new IllegalStateException(message.path("error").path("message").asText("Codex turn failed"));
+                continue;
+            }
+            String method = message.path("method").asText();
+            JsonNode event = message.path("params");
+            if (!threadId.equals(event.path("threadId").asText())) continue;
+            if (method.equals("item/completed")) {
+                JsonNode item = event.path("item");
+                if (item.path("type").asText().equals("agentMessage")) {
+                    answer.setLength(0);
+                    answer.append(item.path("text").asText());
+                }
+            } else if (method.equals("turn/completed")) {
+                String status = event.path("turn").path("status").asText();
+                if (!status.isBlank() && !status.equals("completed")) throw new IllegalStateException(event.path("turn").path("error").path("message").asText("Codex turn ended with " + status));
+                return answer.toString();
+            }
+        }
+    }
+
+    private void ensureStarted() throws Exception {
+        if (process != null && process.isAlive()) return;
+        process = new ProcessBuilder("codex", "app-server", "--stdio", "-c", "features.plugins=false", "-c", "agents.enabled=false", "-c", "features.apps=false")
+                .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        reader = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
+        writer = new BufferedWriter(new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8));
+        ObjectNode clientInfo = JSON.createObjectNode().put("name", "darkm").put("version", "1");
+        request("initialize", JSON.createObjectNode().set("clientInfo", clientInfo));
+        sendNotification("initialized", JSON.createObjectNode());
+    }
+
+    private JsonNode request(String method, JsonNode params) throws Exception {
+        long id = ++nextId;
+        send(id, method, params);
+        while (true) {
+            JsonNode message = readMessage();
+            if (!message.has("id") || message.path("id").asLong(-1) != id) continue;
+            if (message.has("error")) throw new IllegalStateException(message.path("error").path("message").asText("Codex app-server request failed"));
+            return message.path("result");
+        }
+    }
+
+    private synchronized void send(long id, String method, JsonNode params) throws Exception {
+        ObjectNode message = JSON.createObjectNode().put("jsonrpc", "2.0").put("id", id).put("method", method);
+        message.set("params", params);
+        writer.write(message.toString()); writer.newLine(); writer.flush();
+    }
+
+    private synchronized void sendNotification(String method, JsonNode params) throws Exception {
+        ObjectNode message = JSON.createObjectNode().put("jsonrpc", "2.0").put("method", method);
+        message.set("params", params);
+        writer.write(message.toString()); writer.newLine(); writer.flush();
+    }
+
+    private synchronized JsonNode readMessage() throws Exception {
+        String line = reader.readLine();
+        if (line == null) throw new IllegalStateException("Codex app-server stopped unexpectedly");
+        return JSON.readTree(line);
+    }
+
+    @Override public void close() {
+        if (process != null) {
+            process.destroy();
+            try { if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly(); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); process.destroyForcibly(); }
+            process = null;
+        }
+    }
+}

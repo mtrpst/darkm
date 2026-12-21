@@ -5,6 +5,15 @@ import { executionDuration, gateDecisionNote, groupExecutions, latestAction, noS
 const output = (text, stream = "stdout") => ({ type: "process.output", stream, encoding: "base64", data: Buffer.from(text).toString("base64") });
 const started = name => ({ type: "step.started", message: `name=${name}`, time: "2026-11-17T21:24:57Z" });
 
+test("returning to a step keeps output from each attempt", () => {
+  const stages = [{ name: "review", state: "returned" }, { name: "implement", state: "succeeded" }, { name: "review", state: "succeeded" }];
+  const events = [started("review"), output("first review"), started("implement"), output("changed"), started("review"), output("second review")];
+  const result = stitchExecution([{ id: "run", status: "succeeded", stages }], { run: events });
+  const review = result.list.find(step => step.name === "review");
+  assert.match(review.output, /first review/);
+  assert.match(review.output, /second review/);
+});
+
 test("each step keeps what it printed", () => {
   const events = [started("checkout"), output("Switched to a new branch\n", "stderr"), started("test"), output("ok  pkg\n"), output("PASS\n")];
   const stages = [{ name: "checkout", state: "succeeded", duration_millis: 5088 }, { name: "test", state: "failed", duration_millis: 900, error: "command exited with status 1" }, { name: "publish", state: "skipped" }];

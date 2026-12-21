@@ -37,11 +37,18 @@ public final class Main {
         }
         Store store = new Store(state.resolve("darkm.db"));
         Jobs jobs = new Jobs(store, config, state);
+        Foreman foreman = new Foreman(store, new ForemanActions(jobs));
         Automations automations = new Automations(store, config.factory(), jobs::start);
         ConfigEndpoints settings = new ConfigEndpoints(config, store);
         Statistics statistics = new Statistics(store);
         ObjectMapper json = new ObjectMapper();
         WebServer server = new WebServer(port, web, store, (method, path, query, body) -> {
+            if (method.equals("POST") && path.equals("/api/foreman/decision"))
+                return WebServer.Response.ok(foreman.decide(body.path("id").asText(), body.path("approve").isBoolean() && body.path("approve").asBoolean()));
+            if (path.equals("/api/foreman")) {
+                if (method.equals("GET")) return WebServer.Response.ok(foreman.get());
+                if (method.equals("POST")) return WebServer.Response.ok(foreman.post(body.path("text").asText()));
+            }
             WebServer.Response response = jobs.handle(method, path, query, body);
             if (response != null) return response;
             response = automations.handle(method, path, body);
@@ -71,7 +78,7 @@ public final class Main {
             return null;
         });
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            server.close(); automations.close(); jobs.close();
+            server.close(); automations.close(); foreman.close(); jobs.close();
             try { store.close(); } catch (Exception e) { System.err.println("Could not close storage: " + e); }
         }));
         server.start();

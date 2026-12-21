@@ -72,6 +72,7 @@ export function retryPrefill(detail, { repositories = [], pipelines = [] } = {})
     pipeline: pipelines.some(item => item.name === pipeline) ? pipeline : "",
     harness: supportedHarnesses.includes(ticket.harness) ? ticket.harness : "",
     model: ticket.model || "",
+    workItemNumber: String(ticket.work_item_number ?? ""),
     vars: ticket.vars || {},
     prompt,
     unfixable: failed ? unfixableFailure(failureReason(entries)) : "",
