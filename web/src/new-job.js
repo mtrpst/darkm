@@ -2,6 +2,11 @@ import { harnessLabel } from "./agents.js";
 import { automationHarnesses } from "./automations.js";
 
 export const supportedHarnesses = automationHarnesses;
+export const workItemPattern = "[1-9][0-9]*";
+
+export function validWorkItemNumber(value) {
+  return new RegExp(`^${workItemPattern}$`).test(String(value).trim());
+}
 
 const modelPlaceholders = {
   agy: "Harness default (e.g. gemini-4-neon-high)",
@@ -36,7 +41,7 @@ function normalizedKeyFields(body) {
   if (!body || typeof body !== "object") return body;
   const normalized = {};
   for (const [name, value] of Object.entries(body)) {
-    if (name === "harness" || name === "model" || name === "base_branch") {
+    if (name === "harness" || name === "model" || name === "base_branch" || name === "work_item_number") {
       const trimmed = String(value ?? "").trim();
       if (trimmed) normalized[name] = trimmed;
       continue;
@@ -84,7 +89,7 @@ export function initialInputValues(pipeline, saved = null) {
 }
 
 // runRequest is the body of POST /darkm/run for what the form holds.
-export function runRequest({ key, pipeline, preset, repo, baseBranch = "", base_branch = "", prompt, inputs, pipelineInputs: declared, presetInputs: legacyDeclared, harness = "", model = "" }) {
+export function runRequest({ key, pipeline, preset, repo, baseBranch = "", base_branch = "", prompt, inputs, pipelineInputs: declared, presetInputs: legacyDeclared, harness = "", model = "", workItemNumber = "" }) {
   const selectedPipeline = pipeline ?? preset;
   const declaredInputs = declared ?? legacyDeclared;
   const vars = { repo };
@@ -105,15 +110,17 @@ export function runRequest({ key, pipeline, preset, repo, baseBranch = "", base_
   if (trimmedBaseBranch) body.base_branch = trimmedBaseBranch;
   if (trimmedHarness) body.harness = trimmedHarness;
   if (trimmedModel) body.model = trimmedModel;
+  if (workItemNumber.trim()) body.work_item_number = workItemNumber.trim();
   return body;
 }
 
 // The form can start a job once it has a pipeline, a repository, a prompt, and
 // every required pipeline input.
-export function canStart({ pipeline, preset, repo, prompt, inputs = {}, pipelineInputs: declared, presetInputs: legacyDeclared }) {
+export function canStart({ pipeline, preset, repo, prompt, inputs = {}, pipelineInputs: declared, presetInputs: legacyDeclared, workItemNumber = "", requireWorkItem = false }) {
   const selectedPipeline = pipeline ?? preset;
   const declaredInputs = declared ?? legacyDeclared ?? [];
   if (!selectedPipeline || !repo || !prompt.trim()) return false;
+  if ((requireWorkItem || workItemNumber.trim()) && !validWorkItemNumber(workItemNumber)) return false;
   for (const item of declaredInputs) {
     if (item.required && !String(inputs?.[item.name] ?? "").trim()) return false;
   }

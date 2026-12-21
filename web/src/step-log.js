@@ -36,10 +36,14 @@ export function steps(events = [], stages = [], runStatus = "") {
     } catch { /* One malformed chunk does not hide the rest. */ }
   }
   const going = runStatus === "running" || runStatus === "queued";
-  const started = new Map(found.map(step => [step.name, step]));
+  const started = new Map();
+  for (const step of found) {
+    if (!started.has(step.name)) started.set(step.name, []);
+    started.get(step.name).push(step);
+  }
   const named = stages.length ? stages : found.map(step => ({ name: step.name }));
   return named.map((stage, index) => {
-    const step = started.get(stage.name) || { name: stage.name, output: "" };
+    const step = (stage.state === "skipped" ? null : started.get(stage.name)?.shift()) || { name: stage.name, output: "" };
     let state = stage.state;
     if (!state) state = going && index === named.length - 1 ? "running" : going ? "succeeded" : "unknown";
     const result = { ...step, kind: stage.kind || "", state, outcome: stage.outcome || "", duration_millis: stage.duration_millis, error: stage.error || "", tokens: stage.tokens, cost: stage.cost, cost_unknown: !!stage.cost_unknown };
@@ -241,8 +245,10 @@ export function stitchExecution(runs = [], eventsByRun = {}, { ticket = null, en
   let lastResolvedGateState = "";
 
   const put = step => {
-    if (!byName.has(step.name)) order.push(step.name);
-    byName.set(step.name, step);
+    const previous = byName.get(step.name);
+    if (!previous) order.push(step.name);
+    const output = previous?.output && step.output ? `${previous.output}\n--- Later attempt ---\n${step.output}`.slice(-outputLimit) : step.output || previous?.output || "";
+    byName.set(step.name, { ...step, output });
   };
 
   for (let index = 0; index < runs.length; index += 1) {

@@ -146,6 +146,16 @@ public final class Factory {
         }
         ArrayNode resultSteps = DarkMConfig.YAML.createArrayNode();
         ordered.forEach(resultSteps::add);
+        for (int i = 0; i < ordered.size(); i++) {
+            JsonNode step = ordered.get(i);
+            if (!step.has("return_to")) continue;
+            String target = step.path("return_to").asText("");
+            int targetIndex = indexOf(ordered, target);
+            if (!step.path("agent").isTextual() || step.path("agent").asText().isBlank() || target.isBlank() || targetIndex < 0 || targetIndex >= i
+                    || !ordered.get(targetIndex).path("agent").isTextual() || ordered.get(targetIndex).path("agent").asText().isBlank()) {
+                throw new IOException("Invalid return_to for step " + step.path("name").asText() + " in pipeline " + name + ": choose an earlier agent step");
+            }
+        }
         result.set("steps", resultSteps);
         result.put("name", name);
         visiting.remove(name);

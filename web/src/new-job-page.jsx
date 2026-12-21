@@ -5,12 +5,21 @@ import { ErrorBanner } from "@/components/ui/error-banner";
 import { Select } from "@/components/ui/select";
 import { api, SignedOutError } from "./api.js";
 import { onlineHarnessSet } from "./automations.js";
-import { canStart, harnessOptionLabel, hasOnlineRunner, initialInputValues, initialPipeline, keyFor, modelPlaceholder, pipelineInputs, runRequest, supportedHarnesses, titleOf } from "./new-job.js";
+import { canStart, harnessOptionLabel, hasOnlineRunner, initialInputValues, initialPipeline, keyFor, modelPlaceholder, pipelineInputs, runRequest, supportedHarnesses, titleOf, workItemPattern } from "./new-job.js";
 import { jobHref } from "./routes.js";
 import { AgentBadges } from "./agent-badge.jsx";
 import { HarnessMark } from "./harness-mark.jsx";
 import { pipelineAgents } from "./agents.js";
 import { retryPrefill } from "./retry.js";
+import { ReturnPaths } from "./return-paths.jsx";
+
+function PipelineSteps({ steps }) {
+  const hasReturns = steps.some(step => step.return_to);
+  const list = <ol className={hasReturns ? "preset-steps preset-steps-returns" : "preset-steps"} aria-label="Steps">
+    {steps.map(step => <li key={step.name} data-return-step={hasReturns ? step.name : undefined}><span>{step.name}{step.agents.map((agent, index) => <HarnessMark key={index} harness={agent.harness} className="preset-step-mark" />)}</span></li>)}
+  </ol>;
+  return hasReturns ? <div className="preset-return-preview"><ReturnPaths steps={steps}>{list}</ReturnPaths></div> : list;
+}
 
 function NewJobSkeleton() {
   return <div className="new-job page-skeleton new-job-skeleton" role="status" aria-busy="true">
@@ -84,6 +93,7 @@ export function NewJobPage({ role = "admin", retryID = "", onSignedOut }) {
   const [pipeline, setPipeline] = useState("");
   const [repo, setRepo] = useState("");
   const [baseBranch, setBaseBranch] = useState("");
+  const [workItemNumber, setWorkItemNumber] = useState("");
   const [inputs, setInputs] = useState({});
   const [harness, setHarness] = useState("");
   const [model, setModel] = useState("");
@@ -133,6 +143,7 @@ export function NewJobPage({ role = "admin", retryID = "", onSignedOut }) {
       setPipeline(chosenPipelineName);
       setInputs(initialInputValues(chosenPipeline, filled?.vars || null));
       setBaseBranch(filled?.baseBranch || "");
+      setWorkItemNumber(filled?.workItemNumber || "");
       setHarness(filled?.harness || "");
       setModel(filled?.model || "");
       setPrompt(filled?.prompt || "");
@@ -161,6 +172,7 @@ export function NewJobPage({ role = "admin", retryID = "", onSignedOut }) {
 
   const chosen = options?.pipelines.find(item => item.name === pipeline);
   const declaredInputs = pipelineInputs(chosen);
+  const requireWorkItem = chosen?.require_work_item === true;
   const onlineHarnesses = onlineHarnessSet(options?.runners);
 
   function changePipeline(next) {
@@ -174,7 +186,7 @@ export function NewJobPage({ role = "admin", retryID = "", onSignedOut }) {
     if (next !== harness) setModel("");
   }
 
-  const ready = canStart({ pipeline, repo, prompt, inputs, pipelineInputs: declaredInputs }) && !pending;
+  const ready = canStart({ pipeline, repo, prompt, inputs, pipelineInputs: declaredInputs, workItemNumber, requireWorkItem }) && !pending;
   async function submit(event) {
     event.preventDefault();
     if (!ready) return;
@@ -184,11 +196,12 @@ export function NewJobPage({ role = "admin", retryID = "", onSignedOut }) {
     if (baseBranch.trim()) fields.base_branch = baseBranch.trim();
     if (harness.trim()) fields.harness = harness.trim();
     if (model.trim()) fields.model = model.trim();
+    if (workItemNumber.trim()) fields.work_item_number = workItemNumber;
     lastKey.current = keyFor(lastKey.current, fields);
     try {
       const job = await api("/darkm/run", {
         method: "POST",
-        body: runRequest({ key: lastKey.current.key, pipeline, repo, baseBranch, prompt, inputs, pipelineInputs: declaredInputs, harness, model }),
+        body: runRequest({ key: lastKey.current.key, pipeline, repo, baseBranch, prompt, inputs, pipelineInputs: declaredInputs, harness, model, workItemNumber }),
       });
       if (mounted.current) window.location.hash = jobHref(job.id);
     } catch (failure) {
@@ -248,7 +261,7 @@ export function NewJobPage({ role = "admin", retryID = "", onSignedOut }) {
         </Select>
         {chosen && <div id="new-job-pipeline-about" className="preset-about">
           {chosen.description && <p>{chosen.description}</p>}
-          <ol className="preset-steps" aria-label="Steps">{chosen.steps.map(step => <li key={step.name}><span>{step.name}{step.agents.map((agent, index) => <HarnessMark key={index} harness={agent.harness} className="preset-step-mark" />)}</span></li>)}</ol>
+          <PipelineSteps steps={chosen.steps} />
           {pipelineAgents(chosen).length > 0 && <p className="preset-agents"><span className="preset-agents-label">Agents</span><AgentBadges agents={pipelineAgents(chosen)} /></p>}
         </div>}
       </div>
@@ -293,6 +306,12 @@ export function NewJobPage({ role = "admin", retryID = "", onSignedOut }) {
             disabled={pending}
           />
         </div>
+      </div>
+      <div>
+        <label className="field-label" htmlFor="new-job-work-item">Azure DevOps work item number {!requireWorkItem && <span className="field-optional">(optional)</span>}</label>
+        <input id="new-job-work-item" className="field-control" inputMode="numeric" pattern={workItemPattern}
+          value={workItemNumber} onChange={event => setWorkItemNumber(event.target.value.trim())} onKeyDown={submitOnShortcut}
+          required={requireWorkItem} disabled={pending} />
       </div>
       <div>
         <label className="field-label" htmlFor="new-job-prompt">Prompt</label>

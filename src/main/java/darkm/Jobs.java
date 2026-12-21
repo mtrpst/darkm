@@ -34,6 +34,14 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
     private final LocalWorkers workers;
     private final ScheduledExecutorService pullRequestChecks = Executors.newSingleThreadScheduledExecutor();
 
+    Store store() { return store; }
+    DarkMConfig config() { return config; }
+    private boolean autoMerge(ObjectNode job) {
+        return !job.path("foreman_no_auto_merge").asBoolean(false)
+                && !job.path("source").asText().equals("foreman")
+                && config.config().path("github").path("auto_merge").asBoolean(true);
+    }
+
     public Jobs(Store store, DarkMConfig config, Path stateDirectory) throws Exception {
         this.store = store;
         this.config = config;
@@ -69,6 +77,8 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
             String repo = request.path("vars").path("repo").asText();
             String prompt = request.path("prompt").asText().trim();
             if (repo.isBlank() || prompt.isBlank()) throw new IllegalArgumentException("Repository and prompt are required");
+            String workItem = workItemNumber(request);
+            requireWorkItem(pipeline, workItem);
             ObjectNode variables = request.path("vars").isObject() ? ((ObjectNode) request.path("vars")).deepCopy() : JSON.createObjectNode();
             for (var entry : pipeline.path("inputs").properties()) {
                 String name = entry.getKey();
@@ -89,6 +99,7 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
                     .put("created_by", "local").put("created_at", now()).put("updated_at", now());
             if (request.hasNonNull("source")) job.put("source", request.path("source").asText());
             if (request.hasNonNull("automation_name")) job.put("automation_name", request.path("automation_name").asText());
+            if (!workItem.isEmpty()) job.put("work_item_number", workItem);
             job.put("work_directory", UUID.randomUUID().toString());
             job.put("remaining_timeout_ms", duration(pipeline.path("timeout").asText(config.config().path("server").path("run_timeout").asText("60m"))));
             job.set("vars", variables.deepCopy());
@@ -109,6 +120,8 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
         Files.createDirectories(control);
         String prompt = job.path("prompt").asText();
         if (job.hasNonNull("followup")) prompt += "\n\n" + job.path("followup").asText();
+        String workItem = job.path("work_item_number").asText();
+        if (!workItem.isEmpty()) prompt += "\n\nAzure Boards work item number: " + workItem;
         Files.writeString(control.resolve("prompt.md"), prompt);
         copyDirectory(config.factoryDirectory().resolve("scripts"), control.resolve("scripts"));
         copyDirectory(config.factoryDirectory().resolve("prompts"), control.resolve("prompts"));
@@ -119,7 +132,7 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
             String model = job.path("request").path("model").asText("");
             if (model.isBlank()) model = step.path("model").asText("");
             steps.add(new LocalWorkers.Step(step.path("name").asText(), text(step, "run"), text(step, "agent"),
-                    gate.isMissingNode() ? null : gate.path("message").asText("Approval required"), text(gate, "details"), duration(step.path("timeout").asText("")), duration(step.path("idle_timeout").asText("")), model));
+                    gate.isMissingNode() ? null : gate.path("message").asText("Approval required"), text(gate, "details"), duration(step.path("timeout").asText("")), duration(step.path("idle_timeout").asText("")), model, text(step, "return_to")));
         }
         Map<String, LocalWorkers.Agent> agents = new HashMap<>();
         config.factory().agents().forEach((name, agent) -> {
@@ -143,7 +156,8 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
         environment.put("DARKM_PRESET", job.path("pipeline").asText());
         environment.put("DARKM_BRANCH", job.path("branch").asText());
         environment.put("DARKM_PROMPT", prompt);
-        environment.put("DARKM_AUTO_MERGE", Boolean.toString(config.config().path("github").path("auto_merge").asBoolean(true)));
+        environment.put("DARKM_WORK_ITEM_NUMBER", workItem);
+        environment.put("DARKM_AUTO_MERGE", Boolean.toString(autoMerge(job)));
         String base = job.path("request").path("base_branch").asText("");
         environment.put("DARKM_BASE_BRANCH", base);
         if (!base.isBlank()) environment.put("DARKM_BASE_REF", "origin/" + base);
@@ -153,7 +167,7 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
         if (startIndex > 0 && startIndex < steps.size()) run.put("resume_from_step", steps.get(startIndex).name());
         store.put("run", runId, run);
         job.put("current_run", runId).put("state", "working").put("updated_at", now());
-        job.remove("gate");
+        job.remove(List.of("gate", "error"));
         store.put("job", jobId, job);
         if (workers != null) workers.submit(new LocalWorkers.Run(runId, root.resolve("workspace"), control, steps, agents, environment, startIndex, job.path("remaining_timeout_ms").asLong()));
     }
@@ -209,6 +223,9 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
             ObjectNode pipeline = config.factory().pipeline(job.path("pipeline").asText());
             result.set("pipeline", pipeline);
             result.set("steps", pipeline.path("steps"));
+            RetrySteps retry = retrySteps(job, pipeline.path("steps"));
+            result.put("retry_from_step", retry.failed());
+            result.put("retry_implementation_step", retry.implementation());
             return WebServer.Response.ok(result);
         }
         if (parts.length == 1 && method.equals("DELETE")) {
@@ -241,23 +258,82 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
             }
             case "rerun" -> {
                 if (state.equals("working") || state.equals("waiting")) throw new IllegalArgumentException("Job is already active");
-                job.put("work_directory", UUID.randomUUID().toString());
-                job.remove("followup");
-                job.put("steward_retries", 0);
                 JsonNode pipeline = config.factory().pipeline(job.path("pipeline").asText());
+                String fromStep = body.path("from_step").asText();
+                String suppliedWorkItem = workItemNumber(body);
+                String feedback = body.path("feedback").asText("").trim();
+                boolean foremanRetry = body.path("foreman_no_auto_merge").asBoolean(false);
+                if (feedback.length() > 16000) throw new IllegalArgumentException("Retry feedback is too long");
+                String workItem = suppliedWorkItem.isEmpty() ? job.path("work_item_number").asText() : suppliedWorkItem;
+                int startIndex = 0;
+                if (fromStep.isEmpty()) {
+                    requireWorkItem(pipeline, workItem);
+                    job.put("work_directory", UUID.randomUUID().toString());
+                    job.remove("followup");
+                    job.put("steward_retries", 0);
+                } else {
+                    JsonNode steps = pipeline.path("steps");
+                    RetrySteps retry = retrySteps(job, steps);
+                    boolean implementation = fromStep.equals(retry.implementation());
+                    boolean preparingDiff = implementation && retry.failed().equals("prepare-diff") && !feedback.isEmpty();
+                    if (!fromStep.equals(retry.failed()) && !(implementation && !suppliedWorkItem.isEmpty()) && !preparingDiff) {
+                        throw new IllegalArgumentException("This step cannot be retried in the existing workspace");
+                    }
+                    if (implementation) requireWorkItem(pipeline, workItem);
+                    else if (!suppliedWorkItem.isEmpty()) throw new IllegalArgumentException("Retry implementation to use a new work item number");
+                    startIndex = stepIndex(steps, fromStep);
+                }
+                if (!workItem.isEmpty()) job.put("work_item_number", workItem);
+                if (!feedback.isEmpty()) job.put("followup", feedback);
+                if (foremanRetry) job.put("foreman_no_auto_merge", true);
                 job.put("remaining_timeout_ms", duration(pipeline.path("timeout").asText(config.config().path("server").path("run_timeout").asText("60m"))));
-                queue(job, 0);
+                queue(job, startIndex);
             }
             default -> { return null; }
         }
         return WebServer.Response.ok(job);
     }
 
+    private record RetrySteps(String failed, String implementation) {}
+
+    private RetrySteps retrySteps(ObjectNode job, JsonNode steps) throws Exception {
+        RetrySteps unavailable = new RetrySteps("", "");
+        if (!job.path("state").asText().equals("failed") || !Files.isDirectory(jobDirectory(job).resolve("workspace"))) return unavailable;
+        ObjectNode run = store.get("run", job.path("current_run").asText());
+        if (run == null || !List.of("failed", "timed_out").contains(run.path("status").asText())) return unavailable;
+        String failed = run.path("current_step").asText();
+        int index = stepIndex(steps, failed);
+        if (index <= 0 || index <= stepIndex(steps, "checkout")) return unavailable;
+        int implement = stepIndex(steps, "implement");
+        boolean canRetryImplementation = implement >= 0 && "implement".equals(steps.get(implement).path("agent").asText())
+                && (index == implement || (failed.equals("prepare-diff") && implement < index));
+        return new RetrySteps(failed, canRetryImplementation ? "implement" : "");
+    }
+
+    private static int stepIndex(JsonNode steps, String name) {
+        for (int i = 0; i < steps.size(); i++) if (name.equals(steps.get(i).path("name").asText())) return i;
+        return -1;
+    }
+
+    private static String workItemNumber(JsonNode request) {
+        String value = request.path("work_item_number").asText("").trim();
+        if (!value.isEmpty() && !value.matches("[1-9][0-9]*")) {
+            throw new IllegalArgumentException("Enter a positive work item number using digits");
+        }
+        return value;
+    }
+
+    private static void requireWorkItem(JsonNode pipeline, String workItem) {
+        if (pipeline.path("require_work_item").asBoolean() && workItem.isEmpty()) {
+            throw new IllegalArgumentException("This pipeline requires a work item number");
+        }
+    }
+
     @Override public synchronized void stepStarted(String id, int index, String name) {
         try {
             ObjectNode run = store.get("run", id); run.put("status", "running").put("current_step", name); if (!run.has("started_at")) run.put("started_at", now());
             ArrayNode stages = run.withArray("stages");
-            if (!stages.isEmpty()) ((ObjectNode) stages.get(stages.size() - 1)).put("state", "succeeded");
+            if (!stages.isEmpty() && stages.get(stages.size() - 1).path("state").asText().equals("running")) ((ObjectNode) stages.get(stages.size() - 1)).put("state", "succeeded");
             stages.addObject().put("name", name).put("state", "running").put("started_at", now());
             store.put("run", id, run);
             event(id, JSON.createObjectNode().put("type", "step.started").put("message", "name=" + name).put("time", now()));
@@ -266,6 +342,16 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
     @Override public synchronized void output(String id, String line) {
         try { event(id, JSON.createObjectNode().put("type", "process.output").put("time", now()).put("encoding", "base64").put("stream", "stdout").put("data", Base64.getEncoder().encodeToString((line + "\n").getBytes(StandardCharsets.UTF_8)))); }
         catch (Exception e) { System.err.println("Could not record output: " + e); }
+    }
+    @Override public synchronized void returned(String id, String from, String to, String feedback) {
+        try {
+            ObjectNode run = store.get("run", id);
+            ArrayNode stages = run.withArray("stages");
+            if (!stages.isEmpty()) ((ObjectNode) stages.get(stages.size() - 1)).put("state", "returned").put("return_to", to);
+            store.put("run", id, run);
+            event(id, JSON.createObjectNode().put("type", "step.returned").put("time", now()).put("from", from).put("to", to).put("message", feedback));
+            output(id, "Returned to " + to + ": " + feedback);
+        } catch (Exception e) { throw new IllegalStateException("Could not record return", e); }
     }
     @Override public synchronized void waiting(String id, int index, String message, String details) {
         try {
@@ -342,7 +428,7 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
                     ObjectNode current = store.get("job", job.path("id").asText());
                     if (current == null || !current.path("state").asText().equals("pr_ready")) continue;
                     Path root = jobDirectory(current);
-                    PullRequests.Result result = PullRequests.check(root.resolve("workspace"), root.resolve("control"), current.path("branch").asText(), config.config().path("github").path("auto_merge").asBoolean(true));
+                    PullRequests.Result result = PullRequests.check(root.resolve("workspace"), root.resolve("control"), current.path("branch").asText(), autoMerge(current));
                     current.put("pr_message", result.message());
                     if (!result.url().isBlank()) {
                         current.put("pr_url", result.url());

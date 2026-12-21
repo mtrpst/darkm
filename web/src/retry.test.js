@@ -38,7 +38,7 @@ test("failedStep reads the latest run", () => {
 });
 
 const detail = {
-  ticket: { id: "t_9", state: "failed", repo: "example/app", base_branch: "develop", pipeline: "ship", harness: "codex", model: "gpt-5", vars: { ticket: "42" } },
+  ticket: { id: "t_9", state: "failed", repo: "example/app", base_branch: "develop", pipeline: "ship", harness: "codex", model: "gpt-5", work_item_number: "42", vars: { ticket: "42" } },
   entries: [
     { kind: "request", body: "Add a button" },
     { kind: "message", body: "step test: tests failed" },
@@ -55,6 +55,7 @@ test("retryPrefill maps a failed job onto the form", () => {
     pipeline: "ship",
     harness: "codex",
     model: "gpt-5",
+    workItemNumber: "42",
     vars: { ticket: "42" },
     prompt: "Add a button\n\n---\nPrevious attempt failed (job t_9)\nFailed step: test\nReason: step test: tests failed\n---",
     unfixable: "",

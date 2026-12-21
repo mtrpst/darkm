@@ -8,6 +8,9 @@ complete the requested outcome. Use the repository and surrounding context to
 make reasonable decisions where the specification leaves details open. Keep
 explicit requirements and constraints intact, and do not add unrelated work.
 If $DARKM_DIR/spec.md exists, read it and implement that specification.
+If the approved specification has a material ambiguity or contradiction that
+prevents implementation, use `darkm return "what must change" "why it blocks the work"`
+and stop this step. Do not return for task size or ordinary decisions you can make.
 
 Never ask questions or stop to wait for answers. Look for answers in the
 repository, make reasonable assumptions when necessary, and continue the work.
@@ -33,6 +36,8 @@ branch.
 - Before finishing, review your own diff (`git diff "${DARKM_BASE_REF:-origin/HEAD}...HEAD"`) for
   bugs, edge cases, unintended edits, and missing tests, and fix anything you
   find.
-- Commit as you go, with clear messages.
+- On a retry, review and reuse the changes already in the workspace.
+- Commit as you go, with clear messages. If the job provides an Azure Boards
+  work item number, use it in the commit subject as `#<number>:`.
 
 Never push, open a pull request or merge. The next step does that.

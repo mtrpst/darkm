@@ -480,17 +480,19 @@ test("clicking Retry from <step> posts from_step to /rerun and refreshes", { tim
   let refreshed = 0;
   const detail = {
     ticket: { ...ticket, state: "failed" },
-    steps: [{ name: "checkout", agents: [] }, { name: "implement", agents: [] }, { name: "review", agents: [] }],
-    runs: [{ id: "run_1", status: "failed", failed_step: "review", checkpoint: true, started_at: now, ended_at: now }],
+    steps: [{ name: "checkout", agents: [] }, { name: "implement", agents: [] }, { name: "prepare-diff", agents: [] }],
+    runs: [{ id: "run_1", status: "failed", failed_step: "prepare-diff", started_at: now, ended_at: now }],
+    retry_from_step: "prepare-diff",
+    retry_implementation_step: "implement",
   };
   await act(async () => root.render(React.createElement(JobView, { detail, onChange: () => { refreshed++; } })));
 
-  const retryButton = [...document.querySelectorAll(".job-actions button")].find(button => button.textContent.includes("Retry from review"));
-  assert.ok(retryButton, "expected Retry from review button");
+  const retryButton = [...document.querySelectorAll(".job-actions button")].find(button => button.textContent.includes("Retry from prepare-diff"));
+  assert.ok(retryButton, "expected Retry from prepare-diff button");
   await act(async () => retryButton.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true })));
   const rerunCall = calls.find(call => call.url === "/api/v1/tickets/t_1/rerun" && call.method === "POST");
   assert.ok(rerunCall, `calls = ${JSON.stringify(calls)}`);
-  assert.deepEqual(JSON.parse(rerunCall.body), { from_step: "review" });
+  assert.deepEqual(JSON.parse(rerunCall.body), { from_step: "prepare-diff" });
   assert.equal(refreshed, 1);
 
   const fullButton = [...document.querySelectorAll(".job-actions button")].find(button => button.textContent.includes("Run again"));
@@ -498,6 +500,20 @@ test("clicking Retry from <step> posts from_step to /rerun and refreshes", { tim
   await act(async () => fullButton.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true })));
   const fullCall = calls.filter(call => call.url === "/api/v1/tickets/t_1/rerun" && call.method === "POST")[1];
   assert.equal(fullCall.body, undefined, "Run again must send no body");
+
+  const workItem = document.querySelector("#retry-work-item");
+  const form = workItem.closest("form");
+  const retryImplementation = form.querySelector("button");
+  assert.equal(retryImplementation.disabled, true);
+  const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set;
+  await act(async () => {
+    setter.call(workItem, "42");
+    workItem.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+  assert.equal(retryImplementation.disabled, false);
+  await act(async () => form.dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true })));
+  const implementationCall = calls.filter(call => call.url.endsWith("/rerun"))[2];
+  assert.deepEqual(JSON.parse(implementationCall.body), { from_step: "implement", work_item_number: "42" });
 });
 
 test("JobView displays non-empty job inputs under job facts and omits empty ones", { timeout: 30000 }, async context => {

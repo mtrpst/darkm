@@ -1,9 +1,12 @@
-description: Have Codex draft a plan, wait for approval, implement the change, review its diff, then open an unmerged pull request.
+description: Have Codex draft a plan, wait for approval, implement the change, then open a pull request for code review.
 extends: default
 harness: codex
 model: gpt-6-luna
 
 steps:
+  - name: implement
+    return_to: spec
+
   - name: spec
     before: implement
     timeout: 15m
@@ -27,19 +30,6 @@ steps:
         exit 1
       fi
       if [ -n "$(git status --porcelain)" ]; then
-        echo "The implementation step left uncommitted changes; commit them before diff approval." >&2
+        echo "The implementation step left uncommitted changes; commit them before publishing." >&2
         exit 1
       fi
-      {
-        printf 'Proposed diff against %s\n\n' "$base_ref"
-        git diff --stat "$base_ref...HEAD"
-        printf '\n'
-        git diff --no-ext-diff --unified=3 "$base_ref...HEAD"
-      } > "$DARKM_DIR/diff.patch"
-
-  - name: approve-diff
-    after: implement
-    gate:
-      message: Approve this diff before it is published?
-      details: diff.patch
-      timeout: 72h

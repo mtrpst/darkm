@@ -46,6 +46,14 @@ test("a job needs a pipeline, a repository and a prompt", () => {
   }
 });
 
+test("work item numbers are optional unless the pipeline requires one", () => {
+  const fields = { pipeline: "coding", repo: "owner/repo", prompt: "Fix it" };
+  assert.equal(canStart({ ...fields, requireWorkItem: true }), false);
+  assert.equal(canStart({ ...fields, workItemNumber: "0" }), false);
+  assert.equal(canStart({ ...fields, requireWorkItem: true, workItemNumber: "42" }), true);
+  assert.equal(runRequest({ ...fields, workItemNumber: " 42 " }).work_item_number, "42");
+});
+
 test("the default pipeline is chosen first when it exists", () => {
   const pipelines = [{ name: "coding" }, { name: "spec" }];
   assert.equal(initialPipeline(pipelines, "spec"), "spec");
@@ -155,6 +163,7 @@ test("NewJobPage renders declared pipeline inputs, enforces required fields, and
             {
               name: "deploy",
               description: "Deploy service.",
+              require_work_item: true,
               inputs: {
                 environment: { description: "Target env" },
                 region: { description: "AWS region", default: "us-east-1" },
@@ -191,6 +200,7 @@ test("NewJobPage renders declared pipeline inputs, enforces required fields, and
 
   // Default pipeline declares no inputs.
   assert.equal(document.querySelector(".preset-inputs"), null);
+  assert.equal(document.querySelector("#new-job-work-item").required, false);
 
   // Switch to deploy pipeline: inputs render with default pre-filled and required marked.
   await choose("#new-job-pipeline", "deploy");
@@ -205,12 +215,35 @@ test("NewJobPage renders declared pipeline inputs, enforces required fields, and
   assert.equal(submitBtn().disabled, true, "required input environment is still empty");
 
   await type("#new-job-input-environment", "staging");
+  assert.equal(document.querySelector("#new-job-work-item").required, true);
+  assert.equal(submitBtn().disabled, true, "required work item is still empty");
+  await type("#new-job-work-item", "42");
   assert.equal(submitBtn().disabled, false);
 
   await act(async () => submitBtn().dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true })));
   await eventually(() => assert.equal(posted.length, 1));
   assert.equal(posted[0].pipeline, "deploy");
+  assert.equal(posted[0].work_item_number, "42");
   assert.deepEqual(posted[0].vars, { repo: "owner/repo", environment: "staging", region: "us-east-1" });
+});
+
+test("NewJobPage shows the configured return path", { timeout: 30000 }, async context => {
+  const { cleanup } = setupDOM();
+  globalThis.fetch = async url => {
+    if (url === "/api/v1/pipelines") return { ok: true, status: 200, json: async () => ({ default: "approval", pipelines: [{ name: "approval", steps: [{ name: "spec", agents: [] }, { name: "approve", agents: [] }, { name: "implement", agents: [], return_to: "spec" }] }] }) };
+    if (url === "/api/v1/repositories") return { ok: true, status: 200, json: async () => ({ repositories: ["owner/repo"] }) };
+    if (url === "/api/v1/runners") return { ok: true, status: 200, json: async () => ({ runners: [] }) };
+    throw new Error(`unexpected ${url}`);
+  };
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom", logLevel: "silent" });
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(document.getElementById("root"));
+  context.after(async () => { await act(async () => root.unmount()); await server.close(); cleanup(); });
+  const { NewJobPage } = await server.ssrLoadModule("/src/new-job-page.jsx");
+  await act(async () => root.render(React.createElement(NewJobPage, { onSignedOut() {} })));
+  await eventually(() => assert.ok(document.querySelector(".preset-return-preview svg path")));
+  assert.match(document.querySelector(".preset-return-preview").textContent, /Return from implement to spec/);
+  assert.equal(document.querySelectorAll(".preset-return-preview [data-return-step]").length, 3);
 });
 
 test("NewJobPage lets you pick an optional harness and model and clears model when switching harness", { timeout: 30000 }, async context => {

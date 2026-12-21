@@ -66,5 +66,20 @@ public final class Store implements AutoCloseable {
         return events;
     }
 
+    synchronized List<String> recentOutput(String run) throws SQLException {
+        List<String> lines = new ArrayList<>();
+        try (PreparedStatement p = db.prepareStatement("""
+                SELECT json_extract(data, '$.data') FROM events
+                WHERE run=? AND json_extract(data, '$.type')='process.output'
+                ORDER BY seq DESC LIMIT 8
+                """)) {
+            p.setString(1, run);
+            try (ResultSet r = p.executeQuery()) {
+                while (r.next()) lines.addFirst(r.getString(1));
+            }
+        }
+        return lines;
+    }
+
     public synchronized void close() throws SQLException { db.close(); }
 }

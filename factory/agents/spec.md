@@ -11,3 +11,5 @@ Cover:
 4. Verification tests to run.
 
 Keep the file under 64 KiB so DarkM can display it in the approval gate panel.
+If $DARKM_DIR/return-feedback.md exists, revise the existing specification using
+that feedback and identify what changed for the next approval.

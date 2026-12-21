@@ -88,7 +88,7 @@ public final class ConfigEndpoints {
             JsonNode pipeline = config.factory().pipeline(name);
             ObjectNode view = JSON.createObjectNode().put("name", name)
                     .put("description", pipeline.path("description").asText(""));
-            for (String field : List.of("harness", "model", "runs_on", "inputs", "on_merge")) {
+            for (String field : List.of("harness", "model", "runs_on", "inputs", "on_merge", "require_work_item")) {
                 if (pipeline.has(field)) view.set(field, pipeline.get(field).deepCopy());
             }
             boolean consolidated = Files.exists(config.factoryDirectory().resolve("factory.yaml"));
@@ -100,7 +100,7 @@ public final class ConfigEndpoints {
             ArrayNode steps = view.putArray("steps");
             for (JsonNode step : pipeline.path("steps")) {
                 ObjectNode item = steps.addObject().put("name", step.path("name").asText());
-                for (String field : List.of("run", "gate", "trigger")) {
+                for (String field : List.of("run", "gate", "trigger", "return_to")) {
                     if (step.has(field)) item.set(field, step.get(field).deepCopy());
                 }
                 ArrayNode stepAgents = item.putArray("agents");

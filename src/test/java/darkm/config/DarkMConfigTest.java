@@ -109,6 +109,16 @@ class DarkMConfigTest {
         assertTrue(error.getMessage().contains("cycle"));
     }
 
+    @Test
+    void returnPathMustPointFromAnAgentToAnEarlierAgent() throws Exception {
+        write("config.yaml", "server:\n  factory: factory\n");
+        write("runner.yaml", "slots: 1\n");
+        for (String target : List.of("missing", "review", "shell")) {
+            write("factory/pipelines/default.yaml", "steps:\n  - name: shell\n    run: echo ok\n  - name: review\n    agent: review\n    return_to: " + target + "\n");
+            assertThrows(IOException.class, () -> DarkMConfig.load(directory.resolve("config.yaml"), Path.of("runner.yaml")));
+        }
+    }
+
     private void write(String relative, String content) throws IOException {
         Path target = directory.resolve(relative);
         Files.createDirectories(target.getParent());

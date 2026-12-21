@@ -18,6 +18,27 @@ The server stores its own data in `.darkm/darkm.db` and does not migrate or modi
 
 GitHub access requires `gh` and its normal login or `GH_TOKEN`; Codex must be on the path. Set `runner.yaml`'s `login: true` to use your local Codex login, or list the required environment variables under `env`. Factory scripts use the `darkm` command and `DARKM_` environment variables.
 
+## Work item numbers and failed steps
+
+Set `require_work_item: true` in a pipeline to require an Azure Boards work item number when starting a job. Other pipelines accept the number as an optional input. The run API uses `work_item_number`, and the runner provides it to agents and scripts as `DARKM_WORK_ITEM_NUMBER`.
+
+When a step fails after checkout, **Retry from** uses the same workspace. If implementation or diff preparation failed because a work item number was missing, enter the number and retry implementation. The job proceeds through any approval gates that follow.
+
+## Returning to an earlier step
+
+An agent step can opt in to returning work to an earlier agent step:
+
+```yaml
+steps:
+  - name: implement
+    agent: implement
+  - name: review
+    agent: review
+    return_to: implement
+```
+
+The later agent requests a return with `darkm return "what must change" "why"` and ends its step. The earlier agent receives the feedback in `$DARKM_DIR/return-feedback.md`. DarkM then continues through the steps again, including any approval gates between them. Returns have no count limit; the pipeline timeout still applies.
+
 ## Current limits
 
 This is an early implementation. Remote workers, Azure DevOps, Linear, GitHub Issues intake, other agent harnesses, team management, and the original command-line interface are not included. Some upstream web controls are still visible but not implemented. GitHub merge monitoring is conservative and waits when it cannot verify checks. Local worker gates keep their workspace on disk while waiting.
