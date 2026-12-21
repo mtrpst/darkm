@@ -41,7 +41,7 @@ function normalizedKeyFields(body) {
   if (!body || typeof body !== "object") return body;
   const normalized = {};
   for (const [name, value] of Object.entries(body)) {
-    if (name === "harness" || name === "model" || name === "base_branch" || name === "work_item_number") {
+    if (name === "harness" || name === "model" || name === "base_branch" || name === "work_item_number" || name === "provider" || name === "project") {
       const trimmed = String(value ?? "").trim();
       if (trimmed) normalized[name] = trimmed;
       continue;
@@ -89,7 +89,7 @@ export function initialInputValues(pipeline, saved = null) {
 }
 
 // runRequest is the body of POST /darkm/run for what the form holds.
-export function runRequest({ key, pipeline, preset, repo, baseBranch = "", base_branch = "", prompt, inputs, pipelineInputs: declared, presetInputs: legacyDeclared, harness = "", model = "", workItemNumber = "" }) {
+export function runRequest({ key, pipeline, preset, repo, provider = "", project = "", baseBranch = "", base_branch = "", prompt, inputs, pipelineInputs: declared, presetInputs: legacyDeclared, harness = "", model = "", workItemNumber = "" }) {
   const selectedPipeline = pipeline ?? preset;
   const declaredInputs = declared ?? legacyDeclared;
   const vars = { repo };
@@ -104,6 +104,8 @@ export function runRequest({ key, pipeline, preset, repo, baseBranch = "", base_
     }
   }
   const body = { key, pipeline: selectedPipeline, vars, prompt: prompt.trim() };
+  if (provider.trim()) body.provider = provider.trim();
+  if (project.trim()) body.project = project.trim();
   const trimmedBaseBranch = String(baseBranch || base_branch || "").trim();
   const trimmedHarness = String(harness ?? "").trim();
   const trimmedModel = String(model ?? "").trim();
@@ -116,10 +118,11 @@ export function runRequest({ key, pipeline, preset, repo, baseBranch = "", base_
 
 // The form can start a job once it has a pipeline, a repository, a prompt, and
 // every required pipeline input.
-export function canStart({ pipeline, preset, repo, prompt, inputs = {}, pipelineInputs: declared, presetInputs: legacyDeclared, workItemNumber = "", requireWorkItem = false }) {
+export function canStart({ pipeline, preset, provider = "github", project = "", repo, prompt, inputs = {}, pipelineInputs: declared, presetInputs: legacyDeclared, workItemNumber = "", requireWorkItem = false }) {
   const selectedPipeline = pipeline ?? preset;
   const declaredInputs = declared ?? legacyDeclared ?? [];
   if (!selectedPipeline || !repo || !prompt.trim()) return false;
+  if (provider === "azure_devops" && !project.trim()) return false;
   if ((requireWorkItem || workItemNumber.trim()) && !validWorkItemNumber(workItemNumber)) return false;
   for (const item of declaredInputs) {
     if (item.required && !String(inputs?.[item.name] ?? "").trim()) return false;

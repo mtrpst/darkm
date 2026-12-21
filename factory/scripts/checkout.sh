@@ -6,7 +6,11 @@ delay="${DARKM_CLONE_RETRY_DELAY:-2}"
 attempt=1
 while true; do
   status=0
-  gh repo clone "$DARKM_REPO" . -- --quiet || status=$?
+  if [ "${DARKM_PROVIDER:-github}" = "azure_devops" ]; then
+    azure-git clone --quiet "$DARKM_REPO_URL" . || status=$?
+  else
+    gh repo clone "$DARKM_REPO" . -- --quiet || status=$?
+  fi
   if [ "$status" -eq 0 ]; then
     break
   fi

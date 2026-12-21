@@ -136,8 +136,8 @@ public final class Foreman implements AutoCloseable {
                     plan approval pipeline where available. Never approve gates. The user must approve each
                     proposal via a button. Never claim a proposal was executed. New messages replace proposals.
                     Return only JSON with a plain text reply and an actions array (empty for questions).
-                    Each action has string fields. For start use type, repo, pipeline, task and optional
-                    work_item_number (digits only). For retry use type, job_id, step and optional feedback
+                    Each action has string fields. For start use type, provider, project, repo, pipeline, task and optional
+                    work_item_number (digits only). Use a configured provider/project/repo target. For retry use type, job_id, step and optional feedback
                     and work_item_number. Include the full scope and verification in each task.
                     """
                     + "Context:\n" + actions.context() + "\nCurrent user message:\n" + text;

@@ -37,10 +37,16 @@ test("a new job is a run API request with a key of its own", () => {
     runRequest({ key: "ui-7", pipeline: "coding", repo: "owner/repo", baseBranch: "   ", prompt: "Fix it" }),
     { key: "ui-7", pipeline: "coding", vars: { repo: "owner/repo" }, prompt: "Fix it" },
   );
+  assert.deepEqual(
+    runRequest({ key: "ui-8", pipeline: "coding", provider: "azure_devops", project: "Velos", repo: "yocto", prompt: "Fix it" }),
+    { key: "ui-8", pipeline: "coding", provider: "azure_devops", project: "Velos", vars: { repo: "yocto" }, prompt: "Fix it" },
+  );
 });
 
 test("a job needs a pipeline, a repository and a prompt", () => {
   assert.equal(canStart({ pipeline: "coding", repo: "owner/repo", prompt: "Fix it" }), true);
+  assert.equal(canStart({ pipeline: "coding", provider: "azure_devops", repo: "yocto", prompt: "Fix it" }), false);
+  assert.equal(canStart({ pipeline: "coding", provider: "azure_devops", project: "Velos", repo: "yocto", prompt: "Fix it" }), true);
   for (const missing of [{ pipeline: "" }, { repo: "" }, { prompt: "   \n" }]) {
     assert.equal(canStart({ pipeline: "coding", repo: "owner/repo", prompt: "Fix it", ...missing }), false);
   }
@@ -223,6 +229,7 @@ test("NewJobPage renders declared pipeline inputs, enforces required fields, and
   await act(async () => submitBtn().dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true })));
   await eventually(() => assert.equal(posted.length, 1));
   assert.equal(posted[0].pipeline, "deploy");
+  assert.equal(posted[0].provider, "github");
   assert.equal(posted[0].work_item_number, "42");
   assert.deepEqual(posted[0].vars, { repo: "owner/repo", environment: "staging", region: "us-east-1" });
 });
@@ -244,6 +251,40 @@ test("NewJobPage shows the configured return path", { timeout: 30000 }, async co
   await eventually(() => assert.ok(document.querySelector(".preset-return-preview svg path")));
   assert.match(document.querySelector(".preset-return-preview").textContent, /Return from implement to spec/);
   assert.equal(document.querySelectorAll(".preset-return-preview [data-return-step]").length, 3);
+});
+
+test("NewJobPage submits the selected Azure DevOps project and repository", { timeout: 30000 }, async context => {
+  const { dom, cleanup } = setupDOM();
+  const posted = [];
+  globalThis.fetch = async (url, options = {}) => {
+    if (url === "/api/v1/pipelines") return { ok: true, status: 200, json: async () => ({ default: "default", pipelines: [{ name: "default", steps: [] }] }) };
+    if (url === "/api/v1/repositories") return { ok: true, status: 200, json: async () => ({ repositories: ["owner/repo"], targets: [
+      { provider: "github", project: "", repo: "owner/repo" },
+      { provider: "azure_devops", project: "Velos", repo: "yocto" },
+    ] }) };
+    if (url === "/api/v1/runners") return { ok: true, status: 200, json: async () => ({ runners: [] }) };
+    if (url === "/darkm/run" && options.method === "POST") {
+      posted.push(JSON.parse(options.body));
+      return { ok: true, status: 201, json: async () => ({ id: "job_azure" }) };
+    }
+    throw new Error(`unexpected ${url}`);
+  };
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom", logLevel: "silent" });
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(document.getElementById("root"));
+  context.after(async () => { await act(async () => root.unmount()); await server.close(); cleanup(); });
+  const { NewJobPage } = await server.ssrLoadModule("/src/new-job-page.jsx");
+  await act(async () => root.render(React.createElement(NewJobPage, { onSignedOut() {} })));
+  await eventually(() => assert.ok(document.querySelector("#new-job-provider")));
+  await choose("#new-job-provider", "azure_devops");
+  assert.equal(document.querySelector("#new-job-project").value, "Velos");
+  assert.equal(document.querySelector("#new-job-repo").value, "yocto");
+  await type("#new-job-prompt", "Fix a Boards issue");
+  await act(async () => document.querySelector('form button[type="submit"]').dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true })));
+  await eventually(() => assert.equal(posted.length, 1));
+  assert.equal(posted[0].provider, "azure_devops");
+  assert.equal(posted[0].project, "Velos");
+  assert.deepEqual(posted[0].vars, { repo: "yocto" });
 });
 
 test("NewJobPage lets you pick an optional harness and model and clears model when switching harness", { timeout: 30000 }, async context => {

@@ -90,6 +90,8 @@ function NewJobNoRepos({ isAdmin }) {
 // NewJobPage starts a job through the run API, like curl or a tracker would.
 export function NewJobPage({ role = "admin", retryID = "", onSignedOut }) {
   const [options, setOptions] = useState(null);
+  const [provider, setProvider] = useState("github");
+  const [project, setProject] = useState("");
   const [pipeline, setPipeline] = useState("");
   const [repo, setRepo] = useState("");
   const [baseBranch, setBaseBranch] = useState("");
@@ -129,17 +131,22 @@ export function NewJobPage({ role = "admin", retryID = "", onSignedOut }) {
       const pipelineList = pipelinesRes.pipelines || pipelinesRes.presets || [];
       const firstPipeline = initialPipeline(pipelineList, pipelinesRes.default);
       const firstPipelineObj = pipelineList.find(item => item.name === firstPipeline);
+      const targets = Array.isArray(repositories.targets) ? repositories.targets : (repositories.repositories || []).map(repo => ({ provider: "github", project: "", repo }));
       // Pre-fill only. The person edits what they like and presses Start.
-      const filled = retryID ? retryPrefill(retryDetail, { repositories: repositories.repositories, pipelines: pipelineList }) : null;
+      const filled = retryID ? retryPrefill(retryDetail, { repositories: repositories.repositories, targets, pipelines: pipelineList }) : null;
       const chosenPipelineName = filled?.pipeline || firstPipeline;
       const chosenPipeline = pipelineList.find(item => item.name === chosenPipelineName) || firstPipelineObj;
       setOptions({
         pipelines: pipelineList,
         repositories: repositories.repositories,
+        targets,
         runners: runners.runners,
         runnersLoaded: runners.loaded,
       });
-      setRepo(filled?.repo || repositories.repositories[0] || "");
+      const firstTarget = targets.find(target => target.provider === "github") || targets[0];
+      setProvider(filled?.provider || firstTarget?.provider || "github");
+      setProject(filled?.project || (firstTarget?.provider === "azure_devops" ? firstTarget.project : ""));
+      setRepo(filled?.repo || firstTarget?.repo || "");
       setPipeline(chosenPipelineName);
       setInputs(initialInputValues(chosenPipeline, filled?.vars || null));
       setBaseBranch(filled?.baseBranch || "");
@@ -174,6 +181,11 @@ export function NewJobPage({ role = "admin", retryID = "", onSignedOut }) {
   const declaredInputs = pipelineInputs(chosen);
   const requireWorkItem = chosen?.require_work_item === true;
   const onlineHarnesses = onlineHarnessSet(options?.runners);
+  const targets = options?.targets || [];
+  const providers = [...new Set(targets.map(target => target.provider))];
+  const providerTargets = targets.filter(target => target.provider === provider);
+  const projects = [...new Set(providerTargets.map(target => target.project).filter(Boolean))];
+  const repositories = providerTargets.filter(target => provider !== "azure_devops" || target.project === project);
 
   function changePipeline(next) {
     setPipeline(next);
@@ -181,18 +193,30 @@ export function NewJobPage({ role = "admin", retryID = "", onSignedOut }) {
     setInputs(initialInputValues(nextPipelineObj));
   }
 
+  function changeProvider(next) {
+    const first = targets.find(target => target.provider === next);
+    setProvider(next);
+    setProject(first?.provider === "azure_devops" ? first.project : "");
+    setRepo(first?.repo || "");
+  }
+
+  function changeProject(next) {
+    setProject(next);
+    setRepo(targets.find(target => target.provider === provider && target.project === next)?.repo || "");
+  }
+
   function changeHarness(next) {
     setHarness(next);
     if (next !== harness) setModel("");
   }
 
-  const ready = canStart({ pipeline, repo, prompt, inputs, pipelineInputs: declaredInputs, workItemNumber, requireWorkItem }) && !pending;
+  const ready = canStart({ pipeline, provider, project, repo, prompt, inputs, pipelineInputs: declaredInputs, workItemNumber, requireWorkItem }) && !pending;
   async function submit(event) {
     event.preventDefault();
     if (!ready) return;
     setPending(true);
     setError("");
-    const fields = declaredInputs.length > 0 ? { pipeline, repo, prompt, inputs } : { pipeline, repo, prompt };
+    const fields = declaredInputs.length > 0 ? { pipeline, provider, project, repo, prompt, inputs } : { pipeline, provider, project, repo, prompt };
     if (baseBranch.trim()) fields.base_branch = baseBranch.trim();
     if (harness.trim()) fields.harness = harness.trim();
     if (model.trim()) fields.model = model.trim();
@@ -201,7 +225,7 @@ export function NewJobPage({ role = "admin", retryID = "", onSignedOut }) {
     try {
       const job = await api("/darkm/run", {
         method: "POST",
-        body: runRequest({ key: lastKey.current.key, pipeline, repo, baseBranch, prompt, inputs, pipelineInputs: declaredInputs, harness, model, workItemNumber }),
+        body: runRequest({ key: lastKey.current.key, pipeline, provider, project, repo, baseBranch, prompt, inputs, pipelineInputs: declaredInputs, harness, model, workItemNumber }),
       });
       if (mounted.current) window.location.hash = jobHref(job.id);
     } catch (failure) {
@@ -221,24 +245,36 @@ export function NewJobPage({ role = "admin", retryID = "", onSignedOut }) {
     <header className="page-head"><h1>New job</h1></header>
     {!options && !loadError && <NewJobSkeleton />}
     {!options && loadError && <ErrorBanner message={loadError} onRetry={retryLoad} retrying={retrying} />}
-    {options && !options.repositories.length && <NewJobNoRepos isAdmin={role === "admin"} />}
-    {options && options.repositories.length > 0 && retryNote && <p className="page-warning" role="status">
+    {options && !options.targets.length && <NewJobNoRepos isAdmin={role === "admin"} />}
+    {options && options.targets.length > 0 && retryNote && <p className="page-warning" role="status">
       {retryNote.failed
         ? <>Could not load job {retryNote.id}, so the form is empty.</>
         : <>Filled in from <a href={jobHref(retryNote.id)}>job {retryNote.id}</a>. Change anything, then start it.{retryNote.unfixable ? <> {retryNote.unfixable}</> : null}</>}
     </p>}
-    {options && options.repositories.length > 0 && options.runnersLoaded && !hasOnlineRunner(options.runners) && (
+    {options && options.targets.length > 0 && options.runnersLoaded && !hasOnlineRunner(options.runners) && (
       <p className="page-warning" role="status">
         No runners are online. You can still start a job, and it will wait in the queue until a runner connects.{" "}
         <a href="#/runners">View Runners</a>
       </p>
     )}
-    {options && options.repositories.length > 0 && <form className="new-job" onSubmit={submit}>
+    {options && options.targets.length > 0 && <form className="new-job" onSubmit={submit}>
       <div className="new-job-fields-row">
         <div>
+          <label className="field-label" htmlFor="new-job-provider">Provider</label>
+          <Select id="new-job-provider" value={provider} onChange={changeProvider} disabled={pending}>
+            {providers.map(name => <option key={name} value={name}>{name === "azure_devops" ? "Azure DevOps" : "GitHub"}</option>)}
+          </Select>
+        </div>
+        {provider === "azure_devops" && <div>
+          <label className="field-label" htmlFor="new-job-project">Project</label>
+          <Select id="new-job-project" value={project} onChange={changeProject} disabled={pending}>
+            {projects.map(name => <option key={name} value={name}>{name}</option>)}
+          </Select>
+        </div>}
+        <div>
           <label className="field-label" htmlFor="new-job-repo">Repository</label>
-          <Select id="new-job-repo" value={repo} onChange={setRepo} disabled={pending || !options.repositories.length}>
-            {options.repositories.map(name => <option key={name} value={name}>{name}</option>)}
+          <Select id="new-job-repo" value={repo} onChange={setRepo} disabled={pending || !repositories.length}>
+            {repositories.map(target => <option key={`${target.provider}:${target.project}:${target.repo}`} value={target.repo}>{target.repo}</option>)}
           </Select>
         </div>
         <div>

@@ -256,17 +256,30 @@ public final class LocalWorkers implements AutoCloseable {
                 set -e
                 case "$1" in
                   agent) shift; name="$1"; case "$name" in ''|*[!a-zA-Z0-9_-]*) echo 'Invalid agent name' >&2; exit 1;; esac; exec "$DARKM_DIR/darkm-agents/$name" ;;
-                  push) exec git push -u origin HEAD ;;
+                  push) if [ "$DARKM_PROVIDER" = "azure_devops" ]; then exec azure-git push -u origin HEAD; else exec git push -u origin HEAD; fi ;;
                   return)
                     [ -n "${DARKM_RETURN_TO:-}" ] || { echo 'Return is not configured for this step' >&2; exit 1; }
                     [ "$#" -eq 3 ] && [ -n "$2" ] && [ -n "$3" ] || { echo 'Usage: darkm return "what must change" "why"' >&2; exit 1; }
                     case "$2" in *[![:space:]]*) ;; *) echo 'Describe what must change' >&2; exit 1 ;; esac
                     case "$3" in *[![:space:]]*) ;; *) echo 'Explain why it must change' >&2; exit 1 ;; esac
                     printf 'What must change: %%s\\nWhy: %%s\\n' "$2" "$3" > "$DARKM_DIR/return-request.md" ;;
-                  merge|gate|verdict) %s ;;
+                  merge|gate|verdict|pr) %s ;;
                   *) echo "darkm $1 is not yet supported by the Java worker" >&2; exit 1 ;;
                 esac
                 """.formatted(shipCommand));
+        writeExecutable(bin.resolve("azure-git"), """
+                #!/bin/sh
+                set -e
+                token=$(az account get-access-token --resource 499b84ac-1321-427f-aa17-267ca6975798 --query accessToken --output tsv 2>/dev/null) || {
+                  echo 'Azure CLI sign-in unavailable; run az login as the DarkM user.' >&2
+                  exit 1
+                }
+                [ -n "$token" ] || { echo 'Azure CLI returned no access token.' >&2; exit 1; }
+                export GIT_CONFIG_COUNT=1
+                export GIT_CONFIG_KEY_0=http.extraheader
+                export GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $token"
+                exec git "$@"
+                """);
     }
 
     private static void writeExecutable(Path path, String content) throws IOException {

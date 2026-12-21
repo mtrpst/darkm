@@ -8,13 +8,15 @@ step after this one decides whether it merges, so do not merge here.
 The step has already pushed the branch, and it ends before this agent when
 there is nothing to push, so never push here.
 
-1. Open one pull request for the branch with `gh pr create`. When
+1. Open one pull request for the branch. For GitHub, use `gh pr create`. When
    `$DARKM_BASE_BRANCH` is set and non-empty, pass
-   `--base "$DARKM_BASE_BRANCH"` to `gh pr create` so the pull request
-   targets that branch; otherwise omit `--base` to target the repository's
-   default branch. It is ready for review, not a draft. If the branch already
-   has an open pull request, update its title and body instead. If the repository
-   has a pull request template, fill it in. Otherwise write:
+   `--base "$DARKM_BASE_BRANCH"`; otherwise omit it to use the repository's
+   default branch. For Azure DevOps, write the body to
+   `$DARKM_DIR/pr-body.md` and run
+   `darkm pr create --title "$title" --body-file "$DARKM_DIR/pr-body.md"`.
+   The command updates an existing open pull request for this branch. Pull
+   requests are ready for review, not drafts. If the repository has a pull
+   request template, fill it in. Otherwise write:
    - A title that says what the change does, in under 70 characters.
    - **Summary:** what changed and why, in plain words a reviewer can check
      against the diff. Name the files that matter.

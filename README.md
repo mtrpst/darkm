@@ -2,7 +2,7 @@
 
 DarkM is a Java 25 application that runs local jobs with Codex. The interface and its license are credited in [UPSTREAM.md](UPSTREAM.md).
 
-A future goal is to add Azure DevOps support.
+Jobs can use GitHub repositories or configured Azure DevOps projects and repositories.
 
 ## Start
 
@@ -16,7 +16,7 @@ The Gradle wrapper builds the interface on first start. The app reads `config.ya
 
 The server stores its own data in `.darkm/darkm.db` and does not migrate or modify the original database. Set `server.local_workers` in `config.yaml` to control how many jobs can run at once. If omitted, the existing `slots` in `runner.yaml` is used. A value of `0` disables local workers.
 
-GitHub access requires `gh` and its normal login or `GH_TOKEN`; Codex must be on the path. Set `runner.yaml`'s `login: true` to use your local Codex login, or list the required environment variables under `env`. Factory scripts use the `darkm` command and `DARKM_` environment variables.
+GitHub access requires `gh` and its normal login or `GH_TOKEN`. Azure DevOps access uses the organization and project/repository allowlist in `config.yaml`, plus a PAT supplied to the control plane through the configured `token_env` environment variable. Azure jobs read work items, open Azure Repos pull requests, associate the work item with the PR, and record the PR URL in its history. Grant only View work items, Edit work items, Read, Contribute, and Contribute to pull requests; do not grant policy bypass or force-push. Codex must be on the path. Set `runner.yaml`'s `login: true` to use your local Codex login, or list other required environment variables under `env`. Factory scripts use the `darkm` command and `DARKM_` environment variables.
 
 ## Work item numbers and failed steps
 

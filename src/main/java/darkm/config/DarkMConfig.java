@@ -7,9 +7,12 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Reads the existing DarkM configuration without changing it. */
 public final class DarkMConfig {
+    public record AzureTarget(String project, String repository) {}
     static final ObjectMapper YAML = new ObjectMapper(new YAMLFactory());
     private final Path directory;
     private final JsonNode config;
@@ -46,6 +49,27 @@ public final class DarkMConfig {
     public Path factoryDirectory() { return factoryDirectory; }
     public Path directory() { return directory; }
     public Path resolve(Path path) { return path.isAbsolute() ? path.normalize() : directory.resolve(path).normalize(); }
+
+    public String azureOrganization() { return config.path("azure_devops").path("organization").asText("").trim(); }
+
+    public List<AzureTarget> azureTargets() {
+        List<AzureTarget> targets = new ArrayList<>();
+        if (azureOrganization().isBlank()) return List.of();
+        JsonNode projects = config.path("azure_devops").path("projects");
+        projects.properties().forEach(project -> {
+            JsonNode repositories = project.getValue().path("repositories");
+            if (repositories.isArray()) repositories.forEach(repo -> {
+                String name = repo.isTextual() ? repo.asText().trim() : repo.path("name").asText("").trim();
+                if (!name.isBlank()) targets.add(new AzureTarget(project.getKey(), name));
+            });
+        });
+        return List.copyOf(targets);
+    }
+
+    public boolean hasAzureTarget(String project, String repository) {
+        return azureTargets().stream().anyMatch(target -> target.project().equalsIgnoreCase(project)
+                && target.repository().equalsIgnoreCase(repository));
+    }
 
     /** local_workers overrides runner slots; the existing slots setting remains the default. */
     public int workerCount() {

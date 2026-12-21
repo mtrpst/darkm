@@ -3,6 +3,8 @@ package darkm.worker;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import darkm.azure.AzureCli;
+import darkm.azure.AzureDevOps;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -24,6 +26,7 @@ public final class ShipCommand {
                 case "gate" -> gate(args);
                 case "verdict" -> System.out.println(review().path("verdict").asText());
                 case "merge" -> merge(args);
+                case "pr" -> pullRequest(args);
                 default -> throw new IOException("unsupported darkm command: " + args[0]);
             }
         } catch (Exception e) {
@@ -157,6 +160,35 @@ public final class ShipCommand {
         String result = hold.isEmpty() ? "Merges once its checks pass: " + url : "Left open: " + hold + ". " + url;
         Files.writeString(CONTROL.resolve("result.md"), result + "\n");
         System.out.println(result);
+    }
+
+    private static void pullRequest(String[] args) throws Exception {
+        if (args.length < 6 || !args[1].equals("create") || !args[2].equals("--title") || !args[4].equals("--body-file")) {
+            throw new IOException("Usage: darkm pr create --title TITLE --body-file FILE");
+        }
+        String title = args[3].trim();
+        if (title.isBlank()) throw new IOException("Pull request title is required");
+        Path bodyFile = Path.of(args[5]).toAbsolutePath().normalize();
+        Path expectedBody = CONTROL.toAbsolutePath().normalize().resolve("pr-body.md");
+        if (!bodyFile.equals(expectedBody)) throw new IOException("Pull request body file must be control/pr-body.md");
+        String body = Files.readString(bodyFile);
+        String project = System.getenv().getOrDefault("DARKM_PROJECT", "");
+        String repository = System.getenv().getOrDefault("DARKM_REPO", "");
+        String branch = System.getenv().getOrDefault("DARKM_BRANCH", "");
+        String base = System.getenv().getOrDefault("DARKM_BASE_BRANCH", "");
+        String workItem = System.getenv().getOrDefault("DARKM_WORK_ITEM_NUMBER", "");
+        AzureDevOps api = new AzureDevOps(System.getenv("DARKM_AZURE_ORGANIZATION"), AzureCli::accessToken);
+        JsonNode pullRequest = api.createPullRequest(project, repository, branch, base, title, body, workItem);
+        String id = pullRequest.path("pullRequestId").asText();
+        if (id.isBlank()) throw new IOException("Azure DevOps did not return a pull request ID");
+        String url = pullRequest.path("url").asText();
+        ObjectNode ship = JSON.createObjectNode().put("provider", "azure_devops").put("project", project)
+                .put("repository", repository).put("pull_request_id", id).put("url", url);
+        try { ship.put("head", command("git", "rev-parse", "HEAD").trim()); }
+        catch (Exception e) { throw new IOException("Could not record pull request head", e); }
+        JSON.writeValue(CONTROL.resolve("ship.json").toFile(), ship);
+        Files.writeString(CONTROL.resolve("result.md"), "Opened: " + url + "\n");
+        System.out.println("Opened: " + url);
     }
 
     private static String command(String... args) throws IOException, InterruptedException {
