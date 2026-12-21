@@ -11,11 +11,12 @@ const legacySettingsPages = new Map([
 // lists automations, #/new starts a job, #/runners lists runners and #/settings/<page> shows one page of settings.
 export function routeFromHash(hash, role = "admin") {
   const withQuery = hash.replace(/^#\//, "");
-  // #/new?retry=<id> opens the New job form filled in from that job.
+  // Keep old creation links working inside Jobs.
   if (withQuery.startsWith("new?")) {
     const retryID = new URLSearchParams(withQuery.slice(4)).get("retry") || "";
-    return retryID ? { view: "new", jobID: "", retryID } : { view: "new", jobID: "" };
+    return { view: "jobs", jobID: "", create: true, retryID };
   }
+  if (withQuery === "new") return { view: "jobs", jobID: "", create: true, retryID: "" };
   const value = withQuery;
   if (value.startsWith("jobs/") && value.slice(5)) {
     try {

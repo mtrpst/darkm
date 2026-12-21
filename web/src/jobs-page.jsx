@@ -17,6 +17,7 @@ import { RiskBadge } from "./risk-badge.jsx";
 import { jobHref } from "./routes.js";
 import { Source } from "./source-mark.jsx";
 import { createStatusLoader } from "./status-loader.js";
+import { NewJobPage } from "./new-job-page.jsx";
 
 const viewKey = "darkm-jobs-view";
 const reposKey = "darkm-jobs-repos";
@@ -336,7 +337,7 @@ function JobsEmpty({ canRun }) {
   </section>;
 }
 
-export function JobsPage({ tickets, runners = [], loaded, error, role = "admin", onSignedOut, onRetry, pageSize = listPageSize }) {
+export function JobsPage({ tickets, runners = [], loaded, error, role = "admin", onSignedOut, onRetry, pageSize = listPageSize, create = false, retryID = "" }) {
   const controlled = tickets !== undefined;
   const [view, setView] = useState(savedView);
   const [source, setSource] = useState("");
@@ -524,6 +525,7 @@ export function JobsPage({ tickets, runners = [], loaded, error, role = "admin",
   const shownCount = view === "board" ? boardTickets.length : listJobs.length;
   const coldLoading = !isLoaded && !pageError;
 
+  const [creating, setCreating] = useState(create);
   return <div className="page jobs-page">
     <header className="page-head">
       <div className="page-head-title">
@@ -535,9 +537,10 @@ export function JobsPage({ tickets, runners = [], loaded, error, role = "admin",
           <button type="button" aria-pressed={view === "board"} onClick={() => choose("board")}><Columns3 className="size-3.5" aria-hidden="true" />Board</button>
           <button type="button" aria-pressed={view === "list"} onClick={() => choose("list")}><List className="size-3.5" aria-hidden="true" />List</button>
         </div>
-        {canRun && <Button asChild><a href="#/new" title="New job (n)"><Plus className="size-4" aria-hidden="true" />New job</a></Button>}
+        {canRun && <Button type="button" title="New job (n)" onClick={() => setCreating(!creating)}><Plus className="size-4" aria-hidden="true" />{creating ? "Close" : "New job"}</Button>}
       </div>
     </header>
+    {creating && canRun && <section className="jobs-create"><NewJobPage key={retryID || "new"} role={role} retryID={retryID} onSignedOut={onSignedOut} /></section>}
     {pageError && <ErrorBanner message={pageError} onRetry={controlled ? onRetry : retryFetch} retrying={retrying} />}
     {coldLoading && <JobsSkeleton view={view} />}
     {isLoaded && !hasAnyJobs && !pageError && <JobsEmpty canRun={canRun} />}
