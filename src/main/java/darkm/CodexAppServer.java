@@ -78,7 +78,8 @@ public final class CodexAppServer implements AutoCloseable {
 
     private void ensureStarted() throws Exception {
         if (process != null && process.isAlive()) return;
-        process = new ProcessBuilder("codex", "app-server", "--stdio", "-c", "features.plugins=false", "-c", "agents.enabled=false", "-c", "features.apps=false")
+        // Keep Codex auto-memory off; Foreman stores only user-approved updates in DarkM.
+        process = new ProcessBuilder("codex", "app-server", "--stdio", "-c", "features.plugins=false", "-c", "agents.enabled=false", "-c", "features.apps=false", "-c", "features.memories=false")
                 .redirectError(ProcessBuilder.Redirect.DISCARD).start();
         reader = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
         writer = new BufferedWriter(new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8));

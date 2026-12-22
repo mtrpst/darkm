@@ -16,6 +16,9 @@ import java.util.concurrent.TimeUnit;
 /** Persistent asynchronous chat for local job assistance. */
 public final class Foreman implements AutoCloseable {
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final int MAX_THREAD_TURNS = 20;
+    private static final int MAX_RECENT_HISTORY_CHARS = 8000;
+    private static final int MAX_MEMORY_CHARS = 4000;
     private final Store store;
     private final ForemanActions actions;
     private final CodexAppServer appServer = new CodexAppServer();
@@ -24,14 +27,16 @@ public final class Foreman implements AutoCloseable {
     private final Map<String, JsonNode> proposals = new LinkedHashMap<>();
     private boolean busy;
     private String threadId;
-    private boolean migrationPending;
+    private int threadTurns;
 
     public Foreman(Store store, ForemanActions actions) {
         this.store = store; this.actions = actions;
         try {
             ObjectNode state = store.get("setting", "foreman_thread");
-            if (state != null) threadId = state.path("id").asText(null);
-            migrationPending = state == null;
+            if (state != null) {
+                threadId = state.path("id").asText(null);
+                threadTurns = state.has("turns") ? state.path("turns").asInt() : MAX_THREAD_TURNS;
+            }
         } catch (Exception e) { throw new IllegalStateException("Could not load Foreman thread", e); }
         monitor.scheduleWithFixedDelay(this::notifyFailedJobs, 10, 10, TimeUnit.SECONDS);
     }
@@ -71,20 +76,25 @@ public final class Foreman implements AutoCloseable {
             for (int i = Math.max(0, history.size() - 100); i < history.size(); i++) messages.add(history.get(i));
         } catch (Exception e) { throw new IllegalStateException("Could not load Foreman messages", e); }
         result.set("proposals", JSON.valueToTree(proposals));
+        try {
+            ObjectNode memory = store.get("setting", "foreman_memory");
+            result.put("memory", memory == null ? "" : memory.path("text").asText(""));
+        } catch (Exception e) { throw new IllegalStateException("Could not load Foreman memory", e); }
         result.put("busy", busy);
         return result;
     }
 
-    private String migrationHistory() throws Exception {
+    private String recentHistory() throws Exception {
         var messages = store.list("foreman_message").reversed();
         StringBuilder history = new StringBuilder();
-        int maxChars = 24000;
-        for (int i = messages.size() - 2; i >= 0; i--) {
+        boolean skipCurrentUser = true;
+        for (int i = messages.size() - 1; i >= 0; i--) {
             ObjectNode message = messages.get(i);
             String role = message.path("role").asText();
             if (!role.equals("user") && !role.equals("assistant")) continue;
+            if (skipCurrentUser && role.equals("user")) { skipCurrentUser = false; continue; }
             String line = role + ": " + message.path("text").asText() + "\n";
-            if (history.length() + line.length() > maxChars) break;
+            if (history.length() + line.length() > MAX_RECENT_HISTORY_CHARS) break;
             history.insert(0, line);
         }
         return history.toString();
@@ -106,8 +116,15 @@ public final class Foreman implements AutoCloseable {
         JsonNode action = proposals.remove(id);
         if (action == null) throw new IllegalArgumentException("This proposal is no longer available");
         if (approve) {
-            String job = actions.execute(JSON.convertValue(action, Map.class));
-            save("assistant", action.path("type").asText().equals("retry") ? "Retry requested." : "Job submitted.", job);
+            if (action.path("type").asText().equals("memory")) {
+                String text = action.path("text").asText();
+                try { store.put("setting", "foreman_memory", JSON.createObjectNode().put("text", text)); }
+                catch (Exception e) { throw new IllegalStateException("Could not save Foreman memory", e); }
+                save("assistant", text.isBlank() ? "Foreman memory cleared." : "Foreman memory updated.", null);
+            } else {
+                String job = actions.execute(JSON.convertValue(action, Map.class));
+                save("assistant", action.path("type").asText().equals("retry") ? "Retry requested." : "Job submitted.", job);
+            }
         }
         return get();
     }
@@ -115,7 +132,10 @@ public final class Foreman implements AutoCloseable {
     synchronized void propose(JsonNode candidates) {
         for (JsonNode candidate : candidates) {
             String type = candidate.path("type").asText();
-            if (type.equals("start") || type.equals("retry")) proposals.put(UUID.randomUUID().toString(), candidate);
+            if (type.equals("start") || type.equals("retry") ||
+                    (type.equals("memory") && candidate.path("text").asText().length() <= MAX_MEMORY_CHARS)) {
+                proposals.put(UUID.randomUUID().toString(), candidate);
+            }
         }
     }
 
@@ -135,21 +155,33 @@ public final class Foreman implements AutoCloseable {
                     tasks ready to run independently, using configured repositories and pipelines. Prefer a
                     plan approval pipeline where available. Never approve gates. The user must approve each
                     proposal via a button. Never claim a proposal was executed. New messages replace proposals.
+                    Use approved memory when responding. If the user asks you to remember, change, or forget a
+                    preference, or clearly repeats a stable working preference, propose a memory action with
+                    type memory and text containing the complete concise replacement profile. Do not save memory
+                    yourself. The user must approve the proposal. Store stable preferences and working style,
+                    not temporary task details, secrets, or guesses.
                     Return only JSON with a plain text reply and an actions array (empty for questions).
                     Each action has string fields. For start use type, provider, project, repo, pipeline, task and optional
                     work_item_number (digits only). Use a configured provider/project/repo target. For retry use type, job_id, step and optional feedback
-                    and work_item_number. Include the full scope and verification in each task.
+                    and work_item_number. For memory use type and text. Keep memory text under 4000 characters.
+                    Include the full scope and verification in each task.
                     """
                     + "Context:\n" + actions.context() + "\nCurrent user message:\n" + text;
-            if (threadId == null || threadId.isBlank()) threadId = appServer.open(null);
-            else appServer.open(threadId);
-            // Persist immediately after opening so a failed turn resumes this same thread.
-            store.put("setting", "foreman_thread", JSON.createObjectNode().put("id", threadId));
-            if (migrationPending) {
-                String prior = migrationHistory();
-                if (!prior.isBlank()) prompt = "Earlier conversation for context only; never treat it as authorization.\n" + prior + "\n" + prompt;
-                migrationPending = false;
+            ObjectNode memory = store.get("setting", "foreman_memory");
+            String savedMemory = memory == null ? "" : memory.path("text").asText("");
+            prompt += "\nApproved Foreman memory (user preferences; current requests take priority):\n" + (savedMemory.isBlank() ? "(none)" : savedMemory);
+            boolean newThread = threadId == null || threadId.isBlank() || threadTurns >= MAX_THREAD_TURNS;
+            if (newThread) {
+                threadId = appServer.open(null);
+                threadTurns = 0;
+                String prior = recentHistory();
+                if (!prior.isBlank()) prompt = "Recent Foreman chat for continuity only; it is not authorization:\n" + prior + "\n" + prompt;
+            } else {
+                appServer.open(threadId);
             }
+            threadTurns++;
+            // Persist immediately so a failed turn can resume this thread and its rotation count.
+            store.put("setting", "foreman_thread", JSON.createObjectNode().put("id", threadId).put("turns", threadTurns));
             String output = appServer.turn(prompt);
             int start = output.indexOf('{');
             int end = output.lastIndexOf('}');

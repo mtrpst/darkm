@@ -104,6 +104,36 @@ class JobsTest {
         }
     }
 
+    @Test void foremanMemoryIsSavedOnlyAfterApproval() throws Exception {
+        Files.createDirectories(directory.resolve("factory/pipelines"));
+        Files.writeString(directory.resolve("config.yaml"), "server: {factory: factory}\ngithub: {repositories: [owner/test]}\n");
+        Files.writeString(directory.resolve("runner.yaml"), "slots: 1\n");
+        Files.writeString(directory.resolve("factory/pipelines/default.yaml"), "steps: [{name: test, run: echo done}]\n");
+        DarkMConfig config = DarkMConfig.load(directory.resolve("config.yaml"), Path.of("runner.yaml"));
+        try (Store store = new Store(directory.resolve("data.db")); Jobs jobs = new Jobs(store, config, directory.resolve("state"));
+             Foreman foreman = new Foreman(store, new ForemanActions(jobs))) {
+            foreman.propose(json.createArrayNode().addObject().put("type", "memory").put("text", "x".repeat(4001)));
+            assertTrue(foreman.get().path("proposals").isEmpty());
+
+            foreman.propose(json.readTree("""
+                    [{"type":"memory","text":"Keep plans concise."}]
+                    """));
+            String id = foreman.get().path("proposals").fieldNames().next();
+            assertEquals("", foreman.get().path("memory").asText());
+
+            foreman.decide(id, false);
+            assertEquals("", foreman.get().path("memory").asText());
+
+            foreman.propose(json.readTree("""
+                    [{"type":"memory","text":"Keep plans concise."}]
+                    """));
+            id = foreman.get().path("proposals").fieldNames().next();
+            foreman.decide(id, true);
+            assertEquals("Keep plans concise.", foreman.get().path("memory").asText());
+            assertEquals("Keep plans concise.", store.get("setting", "foreman_memory").path("text").asText());
+        }
+    }
+
     @Test void foremanRetryAcceptsOnlyExistingFailedJobIds() throws Exception {
         Files.createDirectories(directory.resolve("factory/pipelines"));
         Files.writeString(directory.resolve("config.yaml"), "server:\n  factory: factory\n  local_workers: 0\ngithub:\n  repositories: [owner/test]\n");
