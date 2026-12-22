@@ -42,6 +42,7 @@ export function defaultSettingsPage(role = "admin") {
 const checkLinks = {
   GitHub: ["#/settings/github", "Open GitHub settings"],
   "GitHub Issues": ["#/settings/github", "Open GitHub settings"],
+  "Azure DevOps": ["#/settings/projects", "Open Projects settings"],
   Projects: ["#/settings/projects", "Open Projects settings"],
   Linear: ["#/settings/linear", "Open Linear settings"],
   Agents: ["#/settings/factory", "Open Factory"],

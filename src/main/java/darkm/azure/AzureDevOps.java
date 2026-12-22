@@ -11,6 +11,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Small Azure DevOps REST client for Boards and Azure Repos job actions. */
 public final class AzureDevOps {
@@ -49,6 +51,28 @@ public final class AzureDevOps {
 
     public JsonNode repository(String project, String repository) throws IOException, InterruptedException {
         return request("GET", path(project, "_apis/git/repositories/" + segment(repository)) + "?api-version=7.1", null, false);
+    }
+
+    public List<String> projects() throws IOException, InterruptedException {
+        JsonNode response = request("GET", "_apis/projects?$top=1000&stateFilter=wellFormed&api-version=7.1", null, false);
+        List<String> names = new ArrayList<>();
+        for (JsonNode project : response.path("value")) {
+            String name = project.path("name").asText("");
+            if (!name.isBlank()) names.add(name);
+        }
+        names.sort(String.CASE_INSENSITIVE_ORDER);
+        return List.copyOf(names);
+    }
+
+    public List<String> repositories(String project) throws IOException, InterruptedException {
+        JsonNode response = request("GET", path(project, "_apis/git/repositories?api-version=7.1"), null, false);
+        List<String> names = new ArrayList<>();
+        for (JsonNode repository : response.path("value")) {
+            String name = repository.path("name").asText("");
+            if (!name.isBlank() && !repository.path("isDisabled").asBoolean()) names.add(name);
+        }
+        names.sort(String.CASE_INSENSITIVE_ORDER);
+        return List.copyOf(names);
     }
 
     public JsonNode createPullRequest(String project, String repository, String branch, String baseBranch,

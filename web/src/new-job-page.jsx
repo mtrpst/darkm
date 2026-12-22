@@ -70,7 +70,7 @@ function NewJobNoRepos({ isAdmin }) {
     </div>
     <p className="page-note">
       {isAdmin
-        ? "Connect a GitHub repository or add an Azure DevOps repository under azure_devops in config.yaml."
+        ? "Connect a GitHub repository or add an Azure DevOps repository in Settings → Projects."
         : "No repositories are connected yet. Ask an admin to connect a repository before starting a job."}
     </p>
     <div className="empty-panel-actions">
@@ -265,7 +265,7 @@ export function NewJobPage({ role = "admin", retryID = "", onSignedOut }) {
             {providers.map(name => <option key={name} value={name}>{name === "azure_devops" ? "Azure DevOps" : "GitHub"}</option>)}
             {!providers.includes("azure_devops") && <option value="azure_devops" disabled>Azure DevOps (not configured)</option>}
           </Select>
-          {!providers.includes("azure_devops") && <p className="field-hint">To enable Azure DevOps, add repositories under <code>azure_devops</code> in config.yaml and restart DarkM.</p>}
+          {!providers.includes("azure_devops") && <p className="field-hint">To enable Azure DevOps, add an organization, project and repository in Settings → Projects. Sign in with Azure CLI as the account running DarkM.</p>}
         </div>
         {provider === "azure_devops" && <div>
           <label className="field-label" htmlFor="new-job-project">Project</label>
