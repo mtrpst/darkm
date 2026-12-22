@@ -21,20 +21,23 @@ GitHub access requires `gh` and its normal login or `GH_TOKEN`. Azure DevOps use
 
 ## Enable Azure DevOps
 
-1. Uncomment the `azure_devops` section in `config.yaml`. Replace the example names with your organization, project and repositories. For `https://dev.azure.com/example-org/example-project`, use the following format.
-
-   ```yaml
-   azure_devops:
-     organization: example-org
-     projects:
-       example-project:
-         repositories: [example-api, example-web]
-   ```
-
+1. In **Settings → Projects**, enter the Azure DevOps organization and load its projects. Choose a project and repository, then add it. Only repositories you add are available to jobs. DarkM saves this local setup in `.darkm/darkm.db`.
 2. Run `az login` as the same OS user that runs DarkM. The signed-in account needs permission to view and edit work items, read and contribute code, and create pull requests. Leave policy bypass and force-push disabled.
-3. Restart DarkM to load the configuration, then open **Jobs → New job → Provider → Azure DevOps**, choose your project and repository, and enter the work item number if required. GitHub remains the default.
+3. Open **Jobs → New job → Provider → Azure DevOps**, choose the project and repository, and enter the work item number if required. GitHub remains the default.
 
-DarkM asks Azure CLI for a short-lived Entra access token for each Azure DevOps API or Git operation. Keep the Azure CLI sign-in under the same OS user as DarkM. The repository list controls what appears in the form.
+You can also configure targets in `config.yaml`. For `https://dev.azure.com/example-org/example-project`, use this format:
+
+```yaml
+azure_devops:
+  organization: example-org
+  projects:
+    example-project:
+      repositories: [example-api, example-web]
+```
+
+Restart DarkM after changing `config.yaml`. Settings added in the app are available immediately.
+
+DarkM asks Azure CLI for a short-lived Entra access token for each Azure DevOps API or Git operation. Keep the Azure CLI sign-in under the same OS user as DarkM. The configured repository list controls what appears in job setup and what Foreman can propose.
 
 ## Work item numbers and failed steps
 

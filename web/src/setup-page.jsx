@@ -36,6 +36,7 @@ const overviewSkeletonRows = [
   ["70px", "54%"],
   ["84px", "72%"],
   ["68px", "48%"],
+  ["90px", "58%"],
 ];
 
 function OverviewSkeleton() {
@@ -97,14 +98,16 @@ function CheckRow({ check }) {
 }
 
 function ProjectRow({ project, onRemove, busy, removing = false }) {
+  const isAzure = project.provider === "azure_devops";
+  const name = isAzure ? `${project.project}/${project.repo}` : project.repo;
   return <li className="project-row">
     <div>
-      <strong>{project.repo}</strong>
-      <p className="ticket-meta">{project.source === "config" ? "From config.yaml" : `Added by ${project.added_by}`}</p>
+      <strong>{name}</strong>
+      <p className="ticket-meta">{isAzure ? "Azure DevOps · " : ""}{project.source === "config" ? "From config.yaml" : `Added by ${project.added_by}`}</p>
       {project.problem && <p className="form-error">{sentence(project.problem)}</p>}
     </div>
     {project.source === "app"
-      ? <Button variant="ghost" size="sm" onClick={() => onRemove(project.repo)} disabled={busy} aria-busy={removing || undefined} aria-label={`Remove ${project.repo}`}>
+      ? <Button variant="ghost" size="sm" onClick={() => onRemove(project)} disabled={busy} aria-busy={removing || undefined} aria-label={`Remove ${name}`}>
         {removing
           ? <LoaderCircle className="size-3.5 state-working" aria-hidden="true" />
           : <Trash2 className="size-3.5" aria-hidden="true" />}
@@ -247,16 +250,92 @@ export function OverviewPage({ setup: initialSetup = null, onSignedOut, onChange
 export function ProjectsPage({ setup: initialSetup = null, onSignedOut, onChange }) {
   const { setup, loadError, actionError, busy, busyAction, refreshing, retrying, retry, handle } = useSetup({ initialSetup, onSignedOut, onChange });
   const [repo, setRepo] = useState("");
+  const [azureOrganization, setAzureOrganization] = useState(initialSetup?.azure_organization || "");
+  const [azureProject, setAzureProject] = useState("");
+  const [azureRepository, setAzureRepository] = useState("");
+  const [azureProjects, setAzureProjects] = useState([]);
+  const [azureRepositories, setAzureRepositories] = useState([]);
+  const [azureProjectsLoaded, setAzureProjectsLoaded] = useState(false);
+  const [loadingAzureProjects, setLoadingAzureProjects] = useState(false);
+  const [loadingAzureRepositories, setLoadingAzureRepositories] = useState(false);
+  const [azureLookupError, setAzureLookupError] = useState("");
+
+  useEffect(() => {
+    if (!azureOrganization && setup?.azure_organization) setAzureOrganization(setup.azure_organization);
+  }, [azureOrganization, setup?.azure_organization]);
 
   async function add(event) {
     event.preventDefault();
     if (await handle("add", () => api("/api/v1/projects", { method: "POST", body: { repo: repoName(repo) } }))) setRepo("");
   }
-  const remove = name => handle(`remove:${name}`, () => api(`/api/v1/projects/${name.split("/").map(encodeURIComponent).join("/")}`, { method: "DELETE" }));
+  async function addAzure(event) {
+    event.preventDefault();
+    const added = await handle("add-azure", () => api("/api/v1/azure-targets", {
+      method: "POST",
+      body: { organization: azureOrganization, project: azureProject, repo: azureRepository },
+    }));
+    if (added) { setAzureProject(""); setAzureRepository(""); }
+  }
+  function changeAzureOrganization(value) {
+    setAzureOrganization(value);
+    setAzureProject("");
+    setAzureRepository("");
+    setAzureProjects([]);
+    setAzureRepositories([]);
+    setAzureProjectsLoaded(false);
+    setAzureLookupError("");
+  }
+  async function loadAzureProjects() {
+    setLoadingAzureProjects(true);
+    setAzureProjectsLoaded(false);
+    setAzureProject("");
+    setAzureRepository("");
+    setAzureProjects([]);
+    setAzureRepositories([]);
+    setAzureLookupError("");
+    try {
+      const result = await api(`/api/v1/azure-organizations/${encodeURIComponent(azureOrganization.trim())}/projects`);
+      setAzureProjects(result.projects || []);
+      setAzureProjectsLoaded(true);
+    } catch (failure) {
+      if (failure instanceof SignedOutError) onSignedOut();
+      else setAzureLookupError(sentence(failure.message));
+    } finally {
+      setLoadingAzureProjects(false);
+    }
+  }
+  async function loadAzureRepositories(project) {
+    setAzureProject(project);
+    setAzureRepository("");
+    setAzureRepositories([]);
+    setAzureLookupError("");
+    if (!project) return;
+    setLoadingAzureRepositories(true);
+    try {
+      const organization = encodeURIComponent(azureOrganization.trim());
+      const name = encodeURIComponent(project);
+      const result = await api(`/api/v1/azure-organizations/${organization}/projects/${name}/repositories`);
+      setAzureRepositories(result.repositories || []);
+    } catch (failure) {
+      if (failure instanceof SignedOutError) onSignedOut();
+      else setAzureLookupError(sentence(failure.message));
+    } finally {
+      setLoadingAzureRepositories(false);
+    }
+  }
+  const remove = project => {
+    const name = project.provider === "azure_devops" ? `${project.project}/${project.repo}` : project.repo;
+    const path = project.provider === "azure_devops"
+      ? `/api/v1/azure-targets/${encodeURIComponent(project.project)}/${encodeURIComponent(project.repo)}`
+      : `/api/v1/projects/${project.repo.split("/").map(encodeURIComponent).join("/")}`;
+    return handle(`remove:${name}`, () => api(path, { method: "DELETE" }));
+  };
   const name = repoName(repo);
   const count = setup?.projects.length || 0;
   const loading = !setup && !loadError;
   const adding = busyAction === "add";
+  const addingAzure = busyAction === "add-azure";
+  const azureTargetReady = Boolean(azureOrganization.trim() && azureProject.trim() && azureRepository.trim());
 
   return <>
     <SettingsHead
@@ -284,9 +363,50 @@ export function ProjectsPage({ setup: initialSetup = null, onSignedOut, onChange
         </div>
         {repo && !name && <p className="field-hint">Type it as owner/name, such as octocat/hello-world.</p>}
       </form>
+      <form className="project-add azure-project-add" onSubmit={addAzure}>
+        <div>
+          <strong>Azure DevOps</strong>
+          <p className="page-note">Load projects and repositories using Azure CLI. Only repositories you add here are available to jobs.</p>
+        </div>
+        <div className="azure-org-row">
+          <label className="field-label" htmlFor="azure-organization">Organization
+            <input id="azure-organization" className="field-control" value={azureOrganization} onChange={event => changeAzureOrganization(event.target.value)} placeholder="example-org" autoComplete="off" disabled={busy || loadingAzureProjects || loadingAzureRepositories} />
+          </label>
+          <Button type="button" variant="outline" onClick={loadAzureProjects} disabled={!azureOrganization.trim() || busy || loadingAzureProjects || loadingAzureRepositories} aria-busy={loadingAzureProjects || undefined}>
+            {loadingAzureProjects && <LoaderCircle className="size-4 state-working" aria-hidden="true" />}
+            {loadingAzureProjects ? "Loading projects" : "Load projects"}
+          </Button>
+        </div>
+        <div className="azure-target-add-row">
+          <label className="field-label" htmlFor="azure-project">Project
+            <select id="azure-project" className="field-control" value={azureProject} onChange={event => loadAzureRepositories(event.target.value)} disabled={!azureProjectsLoaded || busy || loadingAzureRepositories}>
+              <option value="">{azureProjectsLoaded ? "Select a project" : "Load projects first"}</option>
+              {azureProjects.map(project => <option key={project} value={project}>{project}</option>)}
+            </select>
+          </label>
+          <label className="field-label" htmlFor="azure-repository">Repository
+            <select id="azure-repository" className="field-control" value={azureRepository} onChange={event => setAzureRepository(event.target.value)} disabled={!azureProject || busy || loadingAzureRepositories}>
+              <option value="">{loadingAzureRepositories ? "Loading repositories" : "Select a repository"}</option>
+              {azureRepositories.map(repository => <option key={repository} value={repository}>{repository}</option>)}
+            </select>
+          </label>
+          <Button type="submit" disabled={!azureTargetReady || busy} aria-busy={addingAzure || undefined}>
+            {addingAzure
+              ? <LoaderCircle className="size-4 state-working" aria-hidden="true" />
+              : <Plus className="size-4" aria-hidden="true" />}
+            {addingAzure ? "Adding" : "Add"}
+          </Button>
+        </div>
+      </form>
+      {azureProjectsLoaded && !azureProjects.length && <p className="field-hint">No Azure DevOps projects were found for this organization.</p>}
+      {azureProject && !loadingAzureRepositories && !azureLookupError && !azureRepositories.length && <p className="field-hint">No repositories were found in this project.</p>}
+      {azureLookupError && <ErrorBanner message={azureLookupError} />}
       {actionError && <ErrorBanner message={actionError} />}
       {count > 0
-        ? <ul className="list">{setup.projects.map(project => <ProjectRow key={project.repo} project={project} onRemove={remove} busy={busy} removing={busyAction === `remove:${project.repo}`} />)}</ul>
+        ? <ul className="list">{setup.projects.map(project => {
+          const projectName = project.provider === "azure_devops" ? `${project.project}/${project.repo}` : project.repo;
+          return <ProjectRow key={`${project.provider || "github"}:${projectName}`} project={project} onRemove={remove} busy={busy} removing={busyAction === `remove:${projectName}`} />;
+        })}</ul>
         : <p className="empty">No projects yet. Add a repository above.</p>}
     </section>}
   </>;

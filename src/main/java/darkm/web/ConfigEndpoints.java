@@ -4,6 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import darkm.azure.AzureCli;
+import darkm.azure.AzureDevOps;
+import darkm.azure.AzureDevOpsTargets;
 import darkm.config.DarkMConfig;
 import darkm.Store;
 
@@ -12,17 +15,25 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
-/** Read-only views of the configuration and loaded factory. */
+/** Configuration views and local project setup. */
 public final class ConfigEndpoints {
     private static final ObjectMapper JSON = new ObjectMapper();
     private final DarkMConfig config;
     private final Store store;
+    private final AzureDevOpsTargets azureTargets;
 
-    public ConfigEndpoints(DarkMConfig config, Store store) { this.config = config; this.store = store; }
+    public ConfigEndpoints(DarkMConfig config, Store store) {
+        this.config = config;
+        this.store = store;
+        this.azureTargets = new AzureDevOpsTargets(config, store);
+    }
 
     public WebServer.Response handle(String method, String path, JsonNode body) throws Exception {
         if (path.equals("/api/v1/projects") && method.equals("POST")) return addProject(body);
         if (path.startsWith("/api/v1/projects/") && method.equals("DELETE")) return removeProject(path.substring("/api/v1/projects/".length()));
+        if (path.equals("/api/v1/azure-targets") && method.equals("POST")) return addAzureTarget(body);
+        if (path.startsWith("/api/v1/azure-targets/") && method.equals("DELETE")) return removeAzureTarget(path.substring("/api/v1/azure-targets/".length()));
+        if (path.startsWith("/api/v1/azure-organizations/") && method.equals("GET")) return azureDirectory(path);
         if (!method.equals("GET")) return null;
         return switch (path) {
             case "/api/v1/repositories" -> WebServer.Response.ok(repositories());
@@ -75,13 +86,58 @@ public final class ConfigEndpoints {
         return WebServer.Response.noContent();
     }
 
+    private WebServer.Response addAzureTarget(JsonNode body) throws Exception {
+        String organization = body.path("organization").asText("");
+        String project = body.path("project").asText("");
+        String repository = body.path("repo").asText("");
+        if (!azureTargets.add(organization, project, repository))
+            return new WebServer.Response(409, JSON.createObjectNode().put("error", "This Azure DevOps repository is already connected"));
+        ObjectNode target = JSON.createObjectNode().put("provider", "azure_devops").put("project", project.trim())
+                .put("repo", repository.trim()).put("source", "app").put("added_by", "local");
+        return new WebServer.Response(201, target);
+    }
+
+    private WebServer.Response removeAzureTarget(String path) throws Exception {
+        int separator = path.indexOf('/');
+        if (separator <= 0 || separator == path.length() - 1) return null;
+        String project = path.substring(0, separator);
+        String repository = path.substring(separator + 1);
+        if (!azureTargets.remove(project, repository))
+            return new WebServer.Response(404, JSON.createObjectNode().put("error", "Repository not found or configured in config.yaml"));
+        return WebServer.Response.noContent();
+    }
+
+    private WebServer.Response azureDirectory(String path) throws Exception {
+        String[] parts = path.substring("/api/v1/azure-organizations/".length()).split("/", -1);
+        if (parts.length == 2 && parts[1].equals("projects")) {
+            if (!AzureDevOpsTargets.validOrganization(parts[0])) throw new IllegalArgumentException("Enter a valid Azure DevOps organization");
+            try {
+                return WebServer.Response.ok(JSON.createObjectNode().set("projects", JSON.valueToTree(new AzureDevOps(parts[0], AzureCli::accessToken).projects())));
+            } catch (Exception e) {
+                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+                throw new IllegalArgumentException("Could not load Azure DevOps projects: " + e.getMessage(), e);
+            }
+        }
+        if (parts.length == 4 && parts[1].equals("projects") && parts[3].equals("repositories")) {
+            if (!AzureDevOpsTargets.validOrganization(parts[0]) || !AzureDevOpsTargets.validName(parts[2]))
+                throw new IllegalArgumentException("Enter a valid Azure DevOps organization and project");
+            try {
+                return WebServer.Response.ok(JSON.createObjectNode().set("repositories", JSON.valueToTree(new AzureDevOps(parts[0], AzureCli::accessToken).repositories(parts[2]))));
+            } catch (Exception e) {
+                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+                throw new IllegalArgumentException("Could not load Azure DevOps repositories: " + e.getMessage(), e);
+            }
+        }
+        return null;
+    }
+
     private ObjectNode repositories() throws Exception {
         ObjectNode result = JSON.createObjectNode();
         result.set("repositories", repositoryNames());
         result.put("name", "local");
         ArrayNode targets = result.putArray("targets");
         for (JsonNode name : repositoryNames()) targets.addObject().put("provider", "github").put("project", "").put("repo", name.asText());
-        for (DarkMConfig.AzureTarget target : config.azureTargets()) {
+        for (AzureDevOpsTargets.Target target : azureTargets.targets()) {
             targets.addObject().put("provider", "azure_devops").put("project", target.project()).put("repo", target.repository());
         }
         return result;
@@ -196,24 +252,35 @@ public final class ConfigEndpoints {
         ArrayNode projects = result.putArray("projects");
         for (JsonNode repo : names) {
             ObjectNode saved = store.get("project", repo.asText().toLowerCase(Locale.ROOT));
-            if (saved == null) projects.addObject().put("repo", repo.asText()).put("source", "config");
-            else projects.add(saved);
+            ObjectNode project = projects.addObject();
+            if (saved != null) project.setAll(saved);
+            project.put("provider", "github");
+            if (saved == null) project.put("repo", repo.asText()).put("source", "config");
+        }
+        List<AzureDevOpsTargets.Target> configuredAzureTargets = azureTargets.targets();
+        for (AzureDevOpsTargets.Target target : configuredAzureTargets) {
+            ObjectNode project = projects.addObject().put("provider", "azure_devops").put("project", target.project())
+                    .put("repo", target.repository()).put("source", target.source());
+            if (target.source().equals("app")) project.put("added_by", "local");
         }
         boolean hasGitHubToken = hasEnvironment("GH_TOKEN") || hasEnvironment("GITHUB_TOKEN") || hasGitHubLogin();
         boolean hasWorkers = config.workerCount() > 0;
-        boolean hasProjects = !names.isEmpty();
+        boolean hasAzure = !azureTargets.organization().isBlank() && !configuredAzureTargets.isEmpty();
+        boolean hasProjects = !projects.isEmpty();
         boolean hasPipeline = config.factory().pipeline(defaultPipeline()) != null;
-        result.put("ready", hasGitHubToken && hasWorkers && hasProjects && hasPipeline);
+        result.put("azure_organization", azureTargets.organization());
+        result.put("ready", (hasGitHubToken || hasAzure) && hasWorkers && hasProjects && hasPipeline);
         ArrayNode checks = result.putArray("checks");
-        check(checks, "GitHub", hasGitHubToken, hasGitHubToken ? "GitHub credentials are configured." : "Set GH_TOKEN or sign in with gh auth login.");
-        check(checks, "Runner", hasWorkers, hasWorkers ? config.workerCount() + " local worker slots configured." : "No local worker slots configured.");
-        check(checks, "Projects", hasProjects, hasProjects ? names.size() + " configured." : "No repository is configured.");
-        check(checks, "Factory", hasPipeline, hasPipeline ? "Default pipeline is configured." : "Default pipeline was not found.");
+        check(checks, "GitHub", hasGitHubToken, !hasAzure, hasGitHubToken ? "GitHub credentials are configured." : "Set GH_TOKEN or sign in with gh auth login.");
+        check(checks, "Azure DevOps", hasAzure, !hasGitHubToken, hasAzure ? "An organization and allowed repositories are configured. Sign in with az login to run jobs." : "Add an organization, project and repository under Settings → Projects.");
+        check(checks, "Runner", hasWorkers, true, hasWorkers ? config.workerCount() + " local worker slots configured." : "No local worker slots configured.");
+        check(checks, "Projects", hasProjects, true, hasProjects ? projects.size() + " configured." : "No repository is configured.");
+        check(checks, "Factory", hasPipeline, true, hasPipeline ? "Default pipeline is configured." : "Default pipeline was not found.");
         return result;
     }
 
-    private static void check(ArrayNode checks, String name, boolean ok, String detail) {
-        checks.addObject().put("name", name).put("ok", ok).put("required", true).put("detail", detail);
+    private static void check(ArrayNode checks, String name, boolean ok, boolean required, String detail) {
+        checks.addObject().put("name", name).put("ok", ok).put("required", required).put("detail", detail);
     }
 
     private static boolean hasEnvironment(String name) {

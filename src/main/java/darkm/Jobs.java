@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import darkm.config.DarkMConfig;
 import darkm.azure.AzureCli;
 import darkm.azure.AzureDevOps;
+import darkm.azure.AzureDevOpsTargets;
 import darkm.web.WebServer;
 import darkm.worker.LocalWorkers;
 import darkm.worker.PullRequests;
@@ -32,12 +33,15 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
     private static final ObjectMapper JSON = new ObjectMapper();
     private final Store store;
     private final DarkMConfig config;
+    private final AzureDevOpsTargets azureTargets;
     private final Path stateDirectory;
     private final LocalWorkers workers;
     private final ScheduledExecutorService pullRequestChecks = Executors.newSingleThreadScheduledExecutor();
 
     Store store() { return store; }
     DarkMConfig config() { return config; }
+    public String azureOrganization() throws Exception { return azureTargets.organization(); }
+    public List<AzureDevOpsTargets.Target> azureTargets() throws Exception { return azureTargets.targets(); }
     private boolean autoMerge(ObjectNode job) {
         return !job.path("foreman_no_auto_merge").asBoolean(false)
                 && !job.path("source").asText().equals("foreman")
@@ -47,6 +51,7 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
     public Jobs(Store store, DarkMConfig config, Path stateDirectory) throws Exception {
         this.store = store;
         this.config = config;
+        this.azureTargets = new AzureDevOpsTargets(config, store);
         this.stateDirectory = stateDirectory;
         this.workers = config.workerCount() > 0 ? new LocalWorkers(config.workerCount(), this) : null;
         for (ObjectNode job : store.list("job")) {
@@ -96,8 +101,9 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
             }
             request.set("vars", variables);
             boolean allowed;
+            String organization = provider.equals("azure_devops") ? azureTargets.organization() : "";
             if (provider.equals("azure_devops")) {
-                allowed = !config.azureOrganization().isBlank() && config.hasAzureTarget(project, repo);
+                allowed = !organization.isBlank() && azureTargets.hasTarget(project, repo);
                 if (!allowed) throw new IllegalArgumentException("Azure DevOps project and repository are not configured: " + project + "/" + repo);
             } else {
                 if (!project.isBlank()) throw new IllegalArgumentException("GitHub jobs do not use a project");
@@ -107,7 +113,7 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
             if (!allowed) throw new IllegalArgumentException("Repository is not configured: " + repo);
             ObjectNode workItemContext = null;
             if (provider.equals("azure_devops") && !workItem.isEmpty()) {
-                workItemContext = azureWorkItemContext(project, workItem);
+                workItemContext = azureWorkItemContext(organization, project, workItem);
             }
             String id = "job_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
             ObjectNode job = JSON.createObjectNode().put("id", id).put("key", key).put("title", prompt.lines().findFirst().orElse(prompt))
@@ -115,6 +121,7 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
                     .put("branch", "dev/mart/" + id).put("state", "working").put("source", "web")
                     .put("created_by", "local").put("created_at", now()).put("updated_at", now());
             if (!project.isBlank()) job.put("project", project);
+            if (!organization.isBlank()) job.put("azure_organization", organization);
             if (workItemContext != null) job.set("work_item_context", workItemContext);
             if (request.hasNonNull("source")) job.put("source", request.path("source").asText());
             if (request.hasNonNull("automation_name")) job.put("automation_name", request.path("automation_name").asText());
@@ -183,8 +190,9 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
         if (provider.equals("azure_devops")) {
             String project = job.path("project").asText();
             environment.put("DARKM_PROJECT", project);
-            environment.put("DARKM_AZURE_ORGANIZATION", config.azureOrganization());
-            environment.put("DARKM_REPO_URL", azureRepositoryUrl(config.azureOrganization(), project, job.path("repo").asText()));
+            String organization = job.path("azure_organization").asText(config.azureOrganization());
+            environment.put("DARKM_AZURE_ORGANIZATION", organization);
+            environment.put("DARKM_REPO_URL", azureRepositoryUrl(organization, project, job.path("repo").asText()));
         }
         environment.put("DARKM_JOB_ID", jobId);
         environment.put("DARKM_PRESET", job.path("pipeline").asText());
@@ -319,7 +327,8 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
                 }
                 if (!workItem.isEmpty()) job.put("work_item_number", workItem);
                 if (job.path("provider").asText("github").equals("azure_devops") && !workItem.isEmpty()) {
-                    job.set("work_item_context", azureWorkItemContext(job.path("project").asText(), workItem));
+                    job.set("work_item_context", azureWorkItemContext(job.path("azure_organization").asText(config.azureOrganization()),
+                            job.path("project").asText(), workItem));
                 }
                 if (!feedback.isEmpty()) job.put("followup", feedback);
                 if (foremanRetry) job.put("foreman_no_auto_merge", true);
@@ -502,7 +511,7 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
             String repo = handoff.path("repository").asText(job.path("repo").asText());
             String id = handoff.path("pull_request_id").asText();
             if (id.isBlank()) return new PullRequests.Result("waiting", "Missing Azure DevOps pull request ID", handoff.path("url").asText());
-            JsonNode pr = azureDevOps().pullRequest(project, repo, id);
+            JsonNode pr = azureDevOps(job.path("azure_organization").asText(config.azureOrganization())).pullRequest(project, repo, id);
             String state = pr.path("status").asText().toLowerCase(Locale.ROOT);
             String url = handoff.path("url").asText();
             if (state.equals("completed")) return new PullRequests.Result("merged", "Azure DevOps pull request was completed", url);
@@ -520,9 +529,9 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
         text = text.replaceAll("[\\t\\r ]+", " ").trim();
         return text.length() <= 12000 ? text : text.substring(0, 12000);
     }
-    private ObjectNode azureWorkItemContext(String project, String workItem) {
+    private ObjectNode azureWorkItemContext(String organization, String project, String workItem) {
         try {
-            JsonNode item = azureDevOps().workItem(project, workItem);
+            JsonNode item = azureDevOps(organization).workItem(project, workItem);
             ObjectNode context = JSON.createObjectNode();
             context.put("title", item.path("fields").path("System.Title").asText());
             context.put("description", plainText(item.path("fields").path("System.Description").asText()));
@@ -535,7 +544,7 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
     private static String azureRepositoryUrl(String organization, String project, String repository) {
         return "https://dev.azure.com/" + urlPart(organization) + "/" + urlPart(project) + "/_git/" + urlPart(repository);
     }
-    private AzureDevOps azureDevOps() { return new AzureDevOps(config.azureOrganization(), AzureCli::accessToken); }
+    private AzureDevOps azureDevOps(String organization) { return new AzureDevOps(organization, AzureCli::accessToken); }
     private static String urlPart(String value) { return java.net.URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20"); }
     private Path jobDirectory(ObjectNode job) {
         return stateDirectory.resolve("jobs").resolve(job.path("id").asText()).resolve(job.path("work_directory").asText());

@@ -41,7 +41,8 @@ public final class ForemanActions {
                 String repo = saved.path("repo").asText();
                 if (!repos.toString().contains(repo)) repos.addObject().put("provider", "github").put("repo", repo);
             }
-            for (DarkMConfig.AzureTarget target : config.azureTargets()) repos.addObject().put("provider", "azure_devops")
+            result.put("azure_devops_organization", jobs.azureOrganization());
+            for (var target : jobs.azureTargets()) repos.addObject().put("provider", "azure_devops")
                     .put("project", target.project()).put("repo", target.repository());
             var recent = result.putArray("recent_jobs");
             List<ObjectNode> all = store.list("job");
