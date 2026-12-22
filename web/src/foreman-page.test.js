@@ -14,15 +14,22 @@ test("Foreman uses Codex memory and keeps job approval", { timeout: 30000 }, asy
   dom.window.HTMLElement.prototype.scrollIntoView = () => {};
   let chat = {
     messages: [],
+    contextUsage: { usedTokens: 48000, windowTokens: 128000, percent: 38 },
     proposals: { job1: { type: "start", repo: "owner/repo", pipeline: "default", task: "Build the requested change" } },
   };
   let decision;
+  let shifted = false;
   globalThis.fetch = async (url, options = {}) => {
     if (url === "/api/foreman") return { ok: true, status: 200, json: async () => chat };
     if (url === "/api/v1/tickets?limit=50") return { ok: true, status: 200, json: async () => ({ tickets: [] }) };
     if (url === "/api/foreman/decision" && options.method === "POST") {
       decision = JSON.parse(options.body);
       chat = { messages: [{ role: "assistant", text: "Job submitted." }], proposals: {} };
+      return { ok: true, status: 200, json: async () => chat };
+    }
+    if (url === "/api/foreman/shift-change" && options.method === "POST") {
+      shifted = true;
+      chat = { messages: chat.messages, proposals: {}, contextUsage: null };
       return { ok: true, status: 200, json: async () => chat };
     }
     throw new Error(`unexpected ${url}`);
@@ -48,8 +55,11 @@ test("Foreman uses Codex memory and keeps job approval", { timeout: 30000 }, asy
 
   assert.match(document.body.textContent, /Codex saves stable preferences in its local memory/);
   assert.match(document.body.textContent, /Build the requested change/);
+  assert.match(document.body.textContent, /38%/);
   assert.doesNotMatch(document.body.textContent, /Proposed memory update/);
-  await act(async () => document.querySelector('button').click());
+  await act(async () => document.querySelector(".foreman-approve").click());
   assert.deepEqual(decision, { id: "job1", approve: true });
   assert.match(document.body.textContent, /Job submitted/);
+  await act(async () => document.querySelector(".foreman-shift-change").click());
+  assert.equal(shifted, true);
 });

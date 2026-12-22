@@ -8,6 +8,7 @@ export function ForemanPage() {
   const [messages, setMessages] = useState([]);
   const [proposals, setProposals] = useState({});
   const [busy, setBusy] = useState(false);
+  const [contextUsage, setContextUsage] = useState(null);
   const [text, setText] = useState("");
   const [jobs, setJobs] = useState([]);
   const [error, setError] = useState("");
@@ -16,6 +17,7 @@ export function ForemanPage() {
     setMessages(chat.messages || []);
     setProposals(chat.proposals || {});
     setBusy(Boolean(chat.busy));
+    setContextUsage(chat.contextUsage || null);
   }
   useEffect(() => {
     let stopped = false;
@@ -40,6 +42,14 @@ export function ForemanPage() {
     try { showChat(await api("/api/foreman/decision", { method: "POST", body: { id, approve } })); }
     catch (e) { setError(e.message); setBusy(false); }
   }
+  async function shiftChange() {
+    if (busy) return;
+    setError(""); setBusy(true);
+    try { showChat(await api("/api/foreman/shift-change", { method: "POST", body: {} })); }
+    catch (e) { setError(e.message); setBusy(false); }
+  }
+  const contextPercent = Number.isFinite(contextUsage?.percent) ? contextUsage.percent : null;
+  const contextDetails = contextUsage ? `${Number(contextUsage.usedTokens).toLocaleString()} of ${Number(contextUsage.windowTokens).toLocaleString()} tokens used` : "Context usage will appear after Foreman responds";
   const relevant = jobs.filter(job => ["working", "waiting", "failed"].includes(job.state));
   const floorStates = [
     { state: "queued", label: "Queued", icon: CircleDot },
@@ -61,7 +71,14 @@ export function ForemanPage() {
       <section className="foreman-chat" aria-label="Foreman conversation">
         <div className="foreman-chat-head">
           <div className="foreman-chat-title"><span className="foreman-chat-icon"><MessageSquare aria-hidden="true"/></span><div><span className="foreman-section-label">DIRECT LINE</span><h2>Foreman</h2></div></div>
-          <span className={`foreman-presence${busy ? " is-busy" : ""}`}><i aria-hidden="true"/>{busy ? "At work" : "Direct line"}</span>
+          <div className="foreman-chat-controls">
+            <div className="foreman-context" title={contextDetails}>
+              <div><span>Context</span><strong>{contextPercent === null ? "—" : `${contextPercent}%`}</strong></div>
+              <div className="foreman-context-track" role="meter" aria-label="Foreman context used" aria-valuemin="0" aria-valuemax="100" aria-valuenow={contextPercent ?? 0}><span style={{ width: `${contextPercent ?? 0}%` }}/></div>
+            </div>
+            <button className="foreman-shift-change" type="button" disabled={busy} onClick={shiftChange}>Foreman shift change</button>
+            <span className={`foreman-presence${busy ? " is-busy" : ""}`}><i aria-hidden="true"/>{busy ? "At work" : "Direct line"}</span>
+          </div>
         </div>
         <div className="foreman-messages" aria-live="polite">
           {!messages.length && <div className="foreman-welcome"><div className="foreman-welcome-mark"><Factory aria-hidden="true"/><span/></div><span className="foreman-section-label">YOUR FACTORY, ON CALL</span><h2>What needs to get done?</h2><p>Describe an outcome, a change, or a problem. Foreman will work out the next steps and bring them to you.</p></div>}
