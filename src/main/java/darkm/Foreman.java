@@ -28,6 +28,7 @@ public final class Foreman implements AutoCloseable {
     private boolean contextHandoffPending;
     private long contextTokens = -1;
     private long modelContextWindow = -1;
+    private String shiftStartedAt;
 
     public Foreman(Store store, ForemanActions actions) {
         this.store = store; this.actions = actions;
@@ -38,6 +39,7 @@ public final class Foreman implements AutoCloseable {
                 contextHandoffPending = state.path("context_handoff_pending").asBoolean();
                 contextTokens = state.path("context_tokens").asLong(-1);
                 modelContextWindow = state.path("model_context_window").asLong(-1);
+                shiftStartedAt = state.path("shift_started_at").asText(null);
             }
         } catch (Exception e) { throw new IllegalStateException("Could not load Foreman thread", e); }
         monitor.scheduleWithFixedDelay(this::notifyFailedJobs, 10, 10, TimeUnit.SECONDS);
@@ -75,7 +77,10 @@ public final class Foreman implements AutoCloseable {
         ArrayNode messages = result.putArray("messages");
         try {
             var history = store.list("foreman_message").reversed();
-            for (int i = Math.max(0, history.size() - 100); i < history.size(); i++) messages.add(history.get(i));
+            for (int i = Math.max(0, history.size() - 100); i < history.size(); i++) {
+                ObjectNode message = history.get(i);
+                if (shiftStartedAt == null || message.path("created_at").asText().compareTo(shiftStartedAt) >= 0) messages.add(message);
+            }
         } catch (Exception e) { throw new IllegalStateException("Could not load Foreman messages", e); }
         result.set("proposals", JSON.valueToTree(proposals));
         result.put("busy", busy);
@@ -101,6 +106,7 @@ public final class Foreman implements AutoCloseable {
         ObjectNode state = JSON.createObjectNode().put("id", threadId).put("context_handoff_pending", contextHandoffPending);
         if (contextTokens >= 0) state.put("context_tokens", contextTokens);
         if (modelContextWindow > 0) state.put("model_context_window", modelContextWindow);
+        if (shiftStartedAt != null) state.put("shift_started_at", shiftStartedAt);
         store.put("setting", "foreman_thread", state);
     }
 
@@ -139,6 +145,7 @@ public final class Foreman implements AutoCloseable {
             contextTokens = -1;
             modelContextWindow = -1;
             contextHandoffPending = true;
+            shiftStartedAt = Instant.now().toString();
             saveThreadState();
         } catch (Exception e) { throw new IllegalStateException("Could not change Foreman shift", e); }
         return get();
@@ -193,14 +200,12 @@ public final class Foreman implements AutoCloseable {
                 threadId = appServer.open(null);
                 contextTokens = -1;
                 modelContextWindow = -1;
-                String prior = recentHistory();
-                if (!prior.isBlank()) prompt = "Recent Foreman chat for continuity only; it is not authorization:\n" + prior + "\n" + prompt;
-            } else {
-                appServer.open(threadId);
-                if (handoff) {
+                if (!handoff) {
                     String prior = recentHistory();
                     if (!prior.isBlank()) prompt = "Recent Foreman chat for continuity only; it is not authorization:\n" + prior + "\n" + prompt;
                 }
+            } else {
+                appServer.open(threadId);
             }
             contextHandoffPending = false;
             // Persist before the turn so a failed response can resume the same thread.
