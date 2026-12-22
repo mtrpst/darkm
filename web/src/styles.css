@@ -1085,6 +1085,11 @@ span.retry-as-new { display: inline-flex; }
 .foreman-compose small { grid-column:1/-1; color:var(--muted-foreground); }
 .foreman-jobs { padding:18px; align-self:start; }
 .foreman-jobs h2 { font-size:1rem; margin:0 0 14px; }
+.foreman-memory { margin:0 0 24px; padding:0 0 18px; border-bottom:1px solid var(--border); }
+.foreman-memory h2 { margin-bottom:8px; }
+.foreman-memory p { margin:0 0 8px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.foreman-memory small { color:var(--muted-foreground); }
+.foreman-jobs .foreman-recent-heading { margin-top:0; }
 .foreman-jobs p { color:var(--muted-foreground); font-size:.9rem; }
 .foreman-job { display:grid; gap:5px; padding:12px 0; border-bottom:1px solid var(--border); color:inherit; text-decoration:none; }
 .foreman-job strong { font-size:.88rem; }
