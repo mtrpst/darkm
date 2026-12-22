@@ -29,7 +29,7 @@ test("Foreman uses Codex memory and keeps job approval", { timeout: 30000 }, asy
     }
     if (url === "/api/foreman/shift-change" && options.method === "POST") {
       shifted = true;
-      chat = { messages: chat.messages, proposals: {}, contextUsage: null };
+      chat = { messages: [], proposals: {}, contextUsage: null };
       return { ok: true, status: 200, json: async () => chat };
     }
     throw new Error(`unexpected ${url}`);
@@ -62,4 +62,5 @@ test("Foreman uses Codex memory and keeps job approval", { timeout: 30000 }, asy
   assert.match(document.body.textContent, /Job submitted/);
   await act(async () => document.querySelector(".foreman-shift-change").click());
   assert.equal(shifted, true);
+  assert.doesNotMatch(document.body.textContent, /Job submitted/);
 });

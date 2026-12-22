@@ -114,6 +114,21 @@ class JobsTest {
         }
     }
 
+    @Test void foremanShowsOnlyMessagesFromCurrentShift() throws Exception {
+        try (Store store = new Store(directory.resolve("data.db"))) {
+            store.put("setting", "foreman_thread", json.createObjectNode().put("id", "thread")
+                    .put("shift_started_at", "2026-12-22T12:00:00Z"));
+            store.put("foreman_message", "before", json.createObjectNode().put("role", "user")
+                    .put("text", "Earlier shift").put("created_at", "2026-12-22T11:59:00Z"));
+            store.put("foreman_message", "after", json.createObjectNode().put("role", "user")
+                    .put("text", "Current shift").put("created_at", "2026-12-22T12:01:00Z"));
+            try (Foreman foreman = new Foreman(store, null)) {
+                assertEquals(1, foreman.get().path("messages").size());
+                assertEquals("Current shift", foreman.get().path("messages").get(0).path("text").asText());
+            }
+        }
+    }
+
     @Test void foremanRetryAcceptsOnlyExistingFailedJobIds() throws Exception {
         Files.createDirectories(directory.resolve("factory/pipelines"));
         Files.writeString(directory.resolve("config.yaml"), "server:\n  factory: factory\n  local_workers: 0\ngithub:\n  repositories: [owner/test]\n");
