@@ -18,9 +18,13 @@ public final class CodexAppServer implements AutoCloseable {
     private BufferedWriter writer;
     private long nextId;
     private String threadId;
+    private String memoryEnabledThreadId;
 
     public String open(String resumeThreadId) throws Exception {
-        if (process != null && process.isAlive() && resumeThreadId != null && resumeThreadId.equals(threadId)) return threadId;
+        if (process != null && process.isAlive() && resumeThreadId != null && resumeThreadId.equals(threadId)) {
+            enableThreadMemory();
+            return threadId;
+        }
         ensureStarted();
         ObjectNode params = JSON.createObjectNode().put("model", "gpt-6-luna").put("approvalPolicy", "never").put("sandbox", "read-only");
         // Codex merges MCP settings, so an empty map leaves the user's servers enabled.
@@ -43,7 +47,14 @@ public final class CodexAppServer implements AutoCloseable {
             threadId = result.path("thread").path("id").asText();
         }
         if (threadId == null || threadId.isBlank()) throw new IllegalStateException("Codex did not return a thread id");
+        enableThreadMemory();
         return threadId;
+    }
+
+    private void enableThreadMemory() throws Exception {
+        if (threadId.equals(memoryEnabledThreadId)) return;
+        request("thread/memoryMode/set", JSON.createObjectNode().put("threadId", threadId).put("mode", "enabled"));
+        memoryEnabledThreadId = threadId;
     }
 
     public String turn(String prompt) throws Exception {
@@ -78,13 +89,16 @@ public final class CodexAppServer implements AutoCloseable {
 
     private void ensureStarted() throws Exception {
         if (process != null && process.isAlive()) return;
-        // Keep Codex auto-memory off; Foreman stores only user-approved updates in DarkM.
-        process = new ProcessBuilder("codex", "app-server", "--stdio", "-c", "features.plugins=false", "-c", "agents.enabled=false", "-c", "features.apps=false", "-c", "features.memories=false")
+        memoryEnabledThreadId = null;
+        process = new ProcessBuilder("codex", "app-server", "--stdio", "-c", "features.plugins=false", "-c", "agents.enabled=false", "-c", "features.apps=false",
+                "-c", "features.memories=true", "-c", "memories.generate_memories=true", "-c", "memories.use_memories=true", "-c", "memories.disable_on_external_context=false")
                 .redirectError(ProcessBuilder.Redirect.DISCARD).start();
         reader = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
         writer = new BufferedWriter(new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8));
         ObjectNode clientInfo = JSON.createObjectNode().put("name", "darkm").put("version", "1");
-        request("initialize", JSON.createObjectNode().set("clientInfo", clientInfo));
+        ObjectNode initialize = JSON.createObjectNode().set("clientInfo", clientInfo);
+        initialize.putObject("capabilities").put("experimentalApi", true);
+        request("initialize", initialize);
         sendNotification("initialized", JSON.createObjectNode());
     }
 
