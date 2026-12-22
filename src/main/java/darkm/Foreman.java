@@ -16,7 +16,6 @@ import java.util.concurrent.TimeUnit;
 /** Persistent asynchronous chat for local job assistance. */
 public final class Foreman implements AutoCloseable {
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final int MAX_THREAD_TURNS = 20;
     private static final int MAX_RECENT_HISTORY_CHARS = 8000;
     private final Store store;
     private final ForemanActions actions;
@@ -26,7 +25,9 @@ public final class Foreman implements AutoCloseable {
     private final Map<String, JsonNode> proposals = new LinkedHashMap<>();
     private boolean busy;
     private String threadId;
-    private int threadTurns;
+    private boolean contextHandoffPending;
+    private long contextTokens = -1;
+    private long modelContextWindow = -1;
 
     public Foreman(Store store, ForemanActions actions) {
         this.store = store; this.actions = actions;
@@ -34,7 +35,9 @@ public final class Foreman implements AutoCloseable {
             ObjectNode state = store.get("setting", "foreman_thread");
             if (state != null) {
                 threadId = state.path("id").asText(null);
-                threadTurns = state.has("turns") ? state.path("turns").asInt() : MAX_THREAD_TURNS;
+                contextHandoffPending = state.path("context_handoff_pending").asBoolean();
+                contextTokens = state.path("context_tokens").asLong(-1);
+                modelContextWindow = state.path("model_context_window").asLong(-1);
             }
         } catch (Exception e) { throw new IllegalStateException("Could not load Foreman thread", e); }
         monitor.scheduleWithFixedDelay(this::notifyFailedJobs, 10, 10, TimeUnit.SECONDS);
@@ -76,7 +79,29 @@ public final class Foreman implements AutoCloseable {
         } catch (Exception e) { throw new IllegalStateException("Could not load Foreman messages", e); }
         result.set("proposals", JSON.valueToTree(proposals));
         result.put("busy", busy);
+        ObjectNode usage = appServer.contextUsage();
+        if (usage == null && contextTokens >= 0 && modelContextWindow > 0) usage = contextUsage(contextTokens, modelContextWindow);
+        if (usage == null) result.putNull("contextUsage");
+        else result.set("contextUsage", usage);
         return result;
+    }
+
+    private ObjectNode contextUsage(long usedTokens, long windowTokens) {
+        ObjectNode usage = JSON.createObjectNode().put("usedTokens", usedTokens).put("windowTokens", windowTokens);
+        usage.put("percent", Math.max(0, Math.min(100, Math.round((double) usedTokens * 100 / windowTokens))));
+        return usage;
+    }
+
+    private void saveThreadState() throws Exception {
+        ObjectNode usage = appServer.contextUsage();
+        if (usage != null) {
+            contextTokens = usage.path("usedTokens").asLong(-1);
+            modelContextWindow = usage.path("windowTokens").asLong(-1);
+        }
+        ObjectNode state = JSON.createObjectNode().put("id", threadId).put("context_handoff_pending", contextHandoffPending);
+        if (contextTokens >= 0) state.put("context_tokens", contextTokens);
+        if (modelContextWindow > 0) state.put("model_context_window", modelContextWindow);
+        store.put("setting", "foreman_thread", state);
     }
 
     private String recentHistory() throws Exception {
@@ -104,6 +129,18 @@ public final class Foreman implements AutoCloseable {
         save("user", value, null);
         busy = true;
         executor.submit(() -> respond(value));
+        return get();
+    }
+
+    synchronized ObjectNode shiftChange() {
+        if (busy) throw new IllegalArgumentException("Foreman is still responding");
+        try {
+            threadId = appServer.open(null);
+            contextTokens = -1;
+            modelContextWindow = -1;
+            contextHandoffPending = true;
+            saveThreadState();
+        } catch (Exception e) { throw new IllegalStateException("Could not change Foreman shift", e); }
         return get();
     }
 
@@ -150,18 +187,24 @@ public final class Foreman implements AutoCloseable {
                     Include the full scope and verification in each task.
                     """
                     + "Context:\n" + actions.context() + "\nCurrent user message:\n" + text;
-            boolean newThread = threadId == null || threadId.isBlank() || threadTurns >= MAX_THREAD_TURNS;
+            boolean newThread = threadId == null || threadId.isBlank();
+            boolean handoff = contextHandoffPending;
             if (newThread) {
                 threadId = appServer.open(null);
-                threadTurns = 0;
+                contextTokens = -1;
+                modelContextWindow = -1;
                 String prior = recentHistory();
                 if (!prior.isBlank()) prompt = "Recent Foreman chat for continuity only; it is not authorization:\n" + prior + "\n" + prompt;
             } else {
                 appServer.open(threadId);
+                if (handoff) {
+                    String prior = recentHistory();
+                    if (!prior.isBlank()) prompt = "Recent Foreman chat for continuity only; it is not authorization:\n" + prior + "\n" + prompt;
+                }
             }
-            threadTurns++;
-            // Persist immediately so a failed turn can resume this thread and its rotation count.
-            store.put("setting", "foreman_thread", JSON.createObjectNode().put("id", threadId).put("turns", threadTurns));
+            contextHandoffPending = false;
+            // Persist before the turn so a failed response can resume the same thread.
+            saveThreadState();
             String output = appServer.turn(prompt);
             int start = output.indexOf('{');
             int end = output.lastIndexOf('}');
@@ -169,6 +212,7 @@ public final class Foreman implements AutoCloseable {
             JsonNode result = JSON.readTree(output.substring(start, end + 1));
             String answer = result.path("reply").asText();
             if (answer.isBlank()) throw new IllegalStateException("Codex returned no reply");
+            saveThreadState();
             save("assistant", answer, null);
             propose(result.path("actions"));
         } catch (Exception e) {

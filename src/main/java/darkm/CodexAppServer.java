@@ -19,6 +19,8 @@ public final class CodexAppServer implements AutoCloseable {
     private long nextId;
     private String threadId;
     private String memoryEnabledThreadId;
+    private volatile long contextTokens = -1;
+    private volatile long modelContextWindow = -1;
 
     public String open(String resumeThreadId) throws Exception {
         if (process != null && process.isAlive() && resumeThreadId != null && resumeThreadId.equals(threadId)) {
@@ -45,6 +47,8 @@ public final class CodexAppServer implements AutoCloseable {
         } else {
             JsonNode result = request("thread/start", params);
             threadId = result.path("thread").path("id").asText();
+            contextTokens = -1;
+            modelContextWindow = -1;
         }
         if (threadId == null || threadId.isBlank()) throw new IllegalStateException("Codex did not return a thread id");
         enableThreadMemory();
@@ -60,7 +64,8 @@ public final class CodexAppServer implements AutoCloseable {
     public String turn(String prompt) throws Exception {
         if (threadId == null || threadId.isBlank()) throw new IllegalStateException("Open a Codex thread first");
         long id = ++nextId;
-        ObjectNode params = JSON.createObjectNode().put("threadId", threadId).put("model", "gpt-6-luna").put("approvalPolicy", "never");
+        ObjectNode params = JSON.createObjectNode().put("threadId", threadId).put("model", "gpt-6-luna")
+                .put("effort", "xhigh").put("approvalPolicy", "never");
         params.putArray("input").addObject().put("type", "text").put("text", prompt);
         send(id, "turn/start", params);
         StringBuilder answer = new StringBuilder();
@@ -79,12 +84,23 @@ public final class CodexAppServer implements AutoCloseable {
                     answer.setLength(0);
                     answer.append(item.path("text").asText());
                 }
+            } else if (method.equals("thread/tokenUsage/updated")) {
+                JsonNode usage = event.path("tokenUsage");
+                if (usage.path("last").has("totalTokens")) contextTokens = usage.path("last").path("totalTokens").asLong(-1);
+                if (usage.path("modelContextWindow").asLong(-1) > 0) modelContextWindow = usage.path("modelContextWindow").asLong();
             } else if (method.equals("turn/completed")) {
                 String status = event.path("turn").path("status").asText();
                 if (!status.isBlank() && !status.equals("completed")) throw new IllegalStateException(event.path("turn").path("error").path("message").asText("Codex turn ended with " + status));
                 return answer.toString();
             }
         }
+    }
+
+    public ObjectNode contextUsage() {
+        if (contextTokens < 0 || modelContextWindow <= 0) return null;
+        ObjectNode usage = JSON.createObjectNode().put("usedTokens", contextTokens).put("windowTokens", modelContextWindow);
+        usage.put("percent", Math.max(0, Math.min(100, Math.round((double) contextTokens * 100 / modelContextWindow))));
+        return usage;
     }
 
     private void ensureStarted() throws Exception {
