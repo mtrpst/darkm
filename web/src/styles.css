@@ -1063,43 +1063,102 @@ span.retry-as-new { display: inline-flex; }
 @media (prefers-reduced-motion: reduce) {
   .skeleton { animation: none; background: var(--muted); }
 }
-.foreman-page { max-width: 1180px; margin: auto; }
-.foreman-page .page-head { margin-bottom: 24px; }
-.foreman-page h1 { font-size: 1.8rem; margin: 4px 0; }
-.foreman-layout { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 20px; min-height: min(72vh, 760px); }
-.foreman-chat,.foreman-jobs { border: 1px solid #b0bec5; border-radius: 8px; background: #fff; box-shadow: 0 1px 3px rgb(2 58 79 / 10%); }
-.foreman-chat { display:flex; flex-direction:column; height:min(72vh, 760px); min-height:540px; overflow:hidden; color:#424242; }
-.foreman-messages { flex:1; min-height:0; overflow:auto; padding:24px; }
-.foreman-welcome { text-align:center; margin:15vh auto 0; max-width:360px; color:var(--muted-foreground); }
-.foreman-welcome svg { color:var(--primary); width:28px; height:28px; }
-.foreman-welcome h2 { color:var(--foreground); }
-.foreman-message { max-width:82%; margin:0 0 20px; line-height:1.55; overflow-wrap:anywhere; }
-.foreman-user { margin-left:auto; background:#f2f8f9; padding:14px 16px; border-radius:8px; border-left:3px solid #039be5; }
-.foreman-role { font-size:.75rem; font-weight:650; color:var(--muted-foreground); margin-bottom:5px; }
-.foreman-message a { display:inline-block; margin-top:8px; color:var(--primary); }
-.foreman-working { color:var(--muted-foreground); display:flex; align-items:center; gap:8px; }
-.foreman-compose { display:grid; grid-template-columns:1fr 42px; gap:8px; border-top:1px solid var(--border); padding:14px; }
-.foreman-compose textarea { resize:vertical; min-height:72px; border:1px solid #b0bec5; border-radius:5px; background:#fff; color:#424242; padding:12px; font:inherit; }
-.foreman-compose button { align-self:start; border:0; border-radius:5px; background:#039be5; color:white; padding:10px; }
-.foreman-compose button:disabled { opacity:.45; }
-.foreman-compose small { grid-column:1/-1; color:var(--muted-foreground); }
-.foreman-jobs { padding:18px; align-self:start; }
-.foreman-jobs h2 { font-size:1rem; margin:0 0 14px; }
-.foreman-jobs .foreman-recent-heading { margin-top:0; }
-.foreman-jobs p { color:var(--muted-foreground); font-size:.9rem; }
-.foreman-job { display:grid; gap:5px; padding:12px 0; border-bottom:1px solid var(--border); color:inherit; text-decoration:none; }
-.foreman-job strong { font-size:.88rem; }
-.foreman-job span { color:var(--muted-foreground); font-size:.78rem; }
-.foreman-all-jobs { display:inline-block; margin-top:16px; color:#0288d1; }
-/* Foreman panels use the Velos white and blue-grey surface palette inside the dark app shell. */
-.foreman-chat, .foreman-chat :is(h1,h2,h3,p,small,strong,span,div,label) { color:#424242; }
-.foreman-chat :is(.foreman-role,.foreman-working,.foreman-compose small) { color:#546e7a; }
-.foreman-chat .foreman-welcome h2 { color:#023a4f; }
-.foreman-chat .foreman-welcome p { color:#546e7a; }
-.foreman-chat .foreman-message a, .foreman-chat .foreman-all-jobs { color:#0277bd; }
-.foreman-chat .foreman-compose textarea { color:#424242; }
-.foreman-chat .foreman-compose textarea::placeholder { color:#607d8b; opacity:1; }
-.foreman-jobs, .foreman-jobs :is(h2,p,strong,span,a) { color:#424242; }
-.foreman-jobs :is(p,.foreman-job span) { color:#546e7a; }
-.foreman-jobs :is(a,.foreman-all-jobs) { color:#0277bd; }
-@media(max-width:800px) { .foreman-layout { grid-template-columns:1fr; } .foreman-chat { min-height:58vh; } }
+.foreman-page { --foreman-cyan: #79dce0; --foreman-cyan-soft: rgb(121 220 224 / .1); --foreman-panel: color-mix(in srgb, var(--sidebar) 67%, var(--background)); max-width: 1460px; margin: auto; }
+.foreman-header { position: relative; display: flex; min-height: 184px; align-items: center; justify-content: space-between; overflow: hidden; isolation: isolate; border: 1px solid color-mix(in srgb, var(--foreman-cyan) 20%, var(--border)); border-radius: 14px; background: radial-gradient(ellipse at 84% 14%, rgb(40 174 189 / .13), transparent 39%), linear-gradient(120deg, color-mix(in srgb, var(--surface) 65%, var(--background)), var(--foreman-panel)); box-shadow: var(--specular), 0 12px 32px rgb(0 0 0 / .14); padding: 23px 30px; }
+.foreman-header::before { position: absolute; z-index: -1; inset: 0; background-image: linear-gradient(rgb(121 220 224 / .035) 1px, transparent 1px), linear-gradient(90deg, rgb(121 220 224 / .035) 1px, transparent 1px); background-size: 36px 36px; mask-image: linear-gradient(90deg, transparent, #000 65%); content: ""; }
+.foreman-heading { max-width: 790px; }
+.foreman-kicker,.foreman-section-label { display: flex; align-items: center; gap: 8px; color: var(--foreman-cyan); font-size: 10px; line-height: 1.4; font-weight: 700; letter-spacing: .12em; }
+.foreman-kicker > span:not(.foreman-signal) { color: var(--faint); }
+.foreman-signal { display: inline-block; width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--foreman-cyan); box-shadow: 0 0 12px rgb(121 220 224 / .75); }
+.foreman-header h1 { margin: 9px 0 5px; font-size: clamp(1.7rem, 2.4vw, 2.25rem); line-height: 1.15; font-weight: 650; letter-spacing: -.04em; }
+.foreman-header p { max-width: 61ch; margin: 0; color: var(--muted-foreground); font-size: 14px; }
+.foreman-memory { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 9px; margin-top: 15px; color: var(--faint); font-size: 11px; line-height: 1.5; }
+.foreman-memory > span { color: var(--muted-foreground); font-weight: 600; }
+.foreman-orbit { position: absolute; top: 50%; right: 46px; width: 170px; aspect-ratio: 1; transform: translateY(-50%); border: 1px solid rgb(121 220 224 / .16); border-radius: 50%; background: radial-gradient(circle, rgb(121 220 224 / .14) 0 2px, transparent 3px), radial-gradient(circle, transparent 30%, rgb(121 220 224 / .2) 30.5% 31%, transparent 31.5%), radial-gradient(circle, transparent 51%, rgb(121 220 224 / .14) 51.5% 52%, transparent 52.5%), radial-gradient(circle, transparent 72%, rgb(121 220 224 / .1) 72.5% 73%, transparent 73.5%); box-shadow: 0 0 50px rgb(37 169 184 / .1), inset 0 0 30px rgb(37 169 184 / .06); }
+.foreman-orbit::before,.foreman-orbit::after,.foreman-orbit span { position: absolute; width: 7px; height: 7px; border: 1px solid #9af4f1; border-radius: 50%; background: var(--foreman-cyan); box-shadow: 0 0 12px rgb(121 220 224 / .85); content: ""; }
+.foreman-orbit::before { top: 18%; left: 28%; }.foreman-orbit::after { top: 56%; right: 12%; }.foreman-orbit span:nth-child(1) { bottom: 17%; left: 38%; }.foreman-orbit span:nth-child(2) { top: 46%; left: -4px; width: 4px; height: 4px; }.foreman-orbit span:nth-child(3) { top: 50%; left: 50%; width: 12px; height: 12px; transform: translate(-50%,-50%); }
+.foreman-layout { display: grid; grid-template-columns: minmax(0,1fr) 310px; align-items: stretch; gap: 14px; }
+.foreman-chat,.foreman-floor { min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 13px; background: var(--foreman-panel); box-shadow: var(--specular), 0 10px 28px rgb(0 0 0 / .12); }
+.foreman-chat { display: flex; height: min(68vh, 720px); min-height: 520px; flex-direction: column; }
+.foreman-chat-head { display: flex; min-height: 64px; flex: none; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--border-subtle); background: linear-gradient(90deg, rgb(121 220 224 / .045), transparent 70%); padding: 12px 19px; }
+.foreman-chat-title { display: flex; align-items: center; gap: 11px; }
+.foreman-chat-icon { display: grid; width: 34px; height: 34px; place-items: center; border: 1px solid rgb(121 220 224 / .2); border-radius: 9px; background: var(--foreman-cyan-soft); color: var(--foreman-cyan); }
+.foreman-chat-icon svg { width: 16px; height: 16px; }
+.foreman-chat-title .foreman-section-label { color: var(--faint); font-size: 9px; }
+.foreman-chat-title h2 { margin: 1px 0 0; font-size: 14px; line-height: 1.3; font-weight: 620; }
+.foreman-presence { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--border); border-radius: 999px; background: rgb(255 255 255 / .025); padding: 5px 9px; color: var(--muted-foreground); font-size: 11px; }
+.foreman-presence i { width: 6px; height: 6px; border-radius: 50%; background: var(--success); box-shadow: 0 0 8px rgb(187 223 178 / .55); }
+.foreman-presence.is-busy i { background: var(--foreman-cyan); box-shadow: 0 0 8px rgb(121 220 224 / .7); }
+.foreman-messages { display: flex; min-height: 0; flex: 1; flex-direction: column; overflow: auto; background: radial-gradient(ellipse at 50% 0, rgb(40 174 189 / .055), transparent 44%); padding: 20px 24px; }
+.foreman-welcome { width: min(100%, 520px); margin: auto; padding: 30px 20px; color: var(--muted-foreground); text-align: center; }
+.foreman-welcome-mark { position: relative; display: grid; width: 55px; height: 55px; place-items: center; margin: 0 auto 17px; border: 1px solid rgb(121 220 224 / .22); border-radius: 16px; background: radial-gradient(circle at 50% 20%, rgb(121 220 224 / .16), transparent 75%), var(--foreman-panel); color: var(--foreman-cyan); box-shadow: 0 0 26px rgb(37 169 184 / .12); }
+.foreman-welcome-mark svg { width: 24px; height: 24px; }.foreman-welcome-mark span { position: absolute; right: 5px; bottom: 5px; width: 6px; height: 6px; border: 1px solid var(--foreman-panel); border-radius: 50%; background: var(--success); }
+.foreman-welcome .foreman-section-label { justify-content: center; color: var(--foreman-cyan); font-size: 9px; }
+.foreman-welcome h2 { margin: 7px 0 5px; color: var(--foreground); font-size: 20px; font-weight: 620; letter-spacing: -.025em; }
+.foreman-welcome p { max-width: 45ch; margin: auto; color: var(--muted-foreground); font-size: 13px; line-height: 1.65; }
+.foreman-message { max-width: 84%; margin: 0 0 13px; overflow-wrap: anywhere; border: 1px solid var(--border); border-radius: 11px; background: color-mix(in srgb, var(--surface) 60%, transparent); padding: 11px 14px; line-height: 1.55; }
+.foreman-message.foreman-user { align-self: flex-end; border-color: rgb(121 220 224 / .24); border-bottom-right-radius: 4px; background: linear-gradient(135deg, rgb(121 220 224 / .1), rgb(42 127 143 / .07)); }
+.foreman-message.foreman-assistant { align-self: flex-start; border-bottom-left-radius: 4px; }
+.foreman-role { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; color: var(--muted-foreground); font-size: 11px; font-weight: 600; }
+.foreman-role-mark { display: grid; width: 19px; height: 19px; place-items: center; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--foreman-cyan); font-size: 9px; }
+.foreman-user .foreman-role-mark { color: var(--primary); }
+.foreman-message-text { white-space: pre-wrap; }
+.foreman-message a { display: inline-flex; align-items: center; gap: 5px; margin-top: 8px; color: var(--foreman-cyan); font-size: 12px; font-weight: 550; text-decoration: none; }
+.foreman-message a:hover,.foreman-all-jobs:hover { text-decoration: underline; }
+.foreman-proposal { width: min(92%, 720px); margin: 5px 0 16px; border: 1px solid rgb(253 195 45 / .32); border-left: 3px solid var(--warning); border-radius: 11px; background: linear-gradient(110deg, rgb(253 195 45 / .09), color-mix(in srgb, var(--surface) 85%, transparent) 58%); padding: 14px 16px; }
+.foreman-proposal-head { display: flex; align-items: center; gap: 10px; }
+.foreman-approval-icon { display: grid; width: 33px; height: 33px; flex: none; place-items: center; border: 1px solid rgb(253 195 45 / .28); border-radius: 9px; background: rgb(253 195 45 / .1); color: var(--warning); }
+.foreman-approval-icon svg { width: 17px; height: 17px; }
+.foreman-proposal-head .foreman-section-label { color: var(--warning); font-size: 9px; }
+.foreman-proposal-head strong { display: block; margin-top: 2px; font-size: 13px; overflow-wrap: anywhere; }
+.foreman-proposal p { margin: 12px 0; color: var(--muted-foreground); white-space: pre-wrap; overflow-wrap: anywhere; }
+.foreman-work-item { margin-top: 9px; color: var(--muted-foreground); font-size: 12px; }
+.foreman-proposal-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.foreman-proposal-actions button { min-height: 34px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); padding: 6px 10px; color: var(--foreground); font: inherit; font-size: 12px; font-weight: 600; }
+.foreman-proposal-actions .foreman-approve { border-color: color-mix(in srgb, var(--warning) 55%, transparent); background: var(--warning); color: #17212a; }
+.foreman-proposal-actions button:hover:not(:disabled) { filter: brightness(1.08); }
+.foreman-proposal-actions button:disabled { opacity: .55; }
+.foreman-working { display: flex; align-items: center; gap: 8px; color: var(--foreman-cyan); font-size: 12px; }
+.foreman-compose { display: grid; flex: none; grid-template-columns: minmax(0,1fr) 44px; gap: 7px 9px; border-top: 1px solid var(--border-subtle); background: color-mix(in srgb, var(--sidebar) 45%, transparent); padding: 13px 15px 11px; }
+.foreman-compose textarea { width: 100%; min-height: 57px; max-height: 200px; resize: vertical; border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--background) 60%, #001c27); padding: 11px 12px; color: var(--foreground); font: inherit; line-height: 1.5; }
+.foreman-compose textarea::placeholder { color: var(--faint); opacity: 1; }
+.foreman-compose textarea:focus { border-color: rgb(121 220 224 / .6); outline: 2px solid rgb(121 220 224 / .2); outline-offset: 1px; }
+.foreman-compose button { display: grid; width: 44px; height: 44px; align-self: start; place-items: center; border: 1px solid rgb(121 220 224 / .44); border-radius: 9px; background: linear-gradient(145deg, #72d4d7, #42aeb7); color: #062b37; transition: filter .12s ease, transform .12s ease; }
+.foreman-compose button:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }
+.foreman-compose button:disabled { opacity: .42; }
+.foreman-compose button svg { width: 18px; height: 18px; }
+.foreman-compose small { grid-column: 1 / -1; color: var(--faint); font-size: 10.5px; }
+.foreman-floor { display: flex; flex-direction: column; padding: 17px 16px 13px; }
+.foreman-floor-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 14px; }
+.foreman-floor-head .foreman-section-label { color: var(--faint); font-size: 9px; }
+.foreman-floor-head h2 { display: flex; align-items: center; gap: 7px; margin: 5px 0 0; font-size: 16px; font-weight: 620; letter-spacing: -.02em; }
+.foreman-floor-head h2 svg { width: 16px; height: 16px; color: var(--foreman-cyan); }
+.foreman-all-jobs { flex: none; color: var(--foreman-cyan); font-size: 11px; text-decoration: none; }
+.foreman-telemetry { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
+.foreman-metric { display: flex; min-width: 0; flex-direction: column; gap: 6px; border: 1px solid var(--border-subtle); border-radius: 8px; background: rgb(255 255 255 / .022); padding: 8px 7px; }
+.foreman-metric > span { display: flex; min-width: 0; align-items: center; gap: 4px; color: var(--muted-foreground); font-size: 9px; white-space: nowrap; }
+.foreman-metric svg { width: 11px; height: 11px; flex: none; color: var(--faint); }
+.foreman-metric strong { font-size: 18px; line-height: 1; font-variant-numeric: tabular-nums; }
+.foreman-metric[data-state="queued"] svg { color: var(--info); }.foreman-metric[data-state="waiting"] svg { color: var(--warning); }.foreman-metric[data-state="failed"] svg { color: var(--danger); }
+.foreman-recent-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 20px 0 6px; border-top: 1px solid var(--border-subtle); padding-top: 15px; }
+.foreman-recent-head h3 { margin: 0; font-size: 12px; font-weight: 620; }
+.foreman-recent-head > span { color: var(--faint); font-size: 10px; }
+.foreman-jobs { display: flex; flex-direction: column; }
+.foreman-job { display: grid; grid-template-columns: 19px minmax(0,1fr) 14px; align-items: center; gap: 8px; border-bottom: 1px solid var(--border-subtle); padding: 10px 1px; color: var(--foreground); text-decoration: none; }
+.foreman-job:hover { background: rgb(255 255 255 / .025); }
+.foreman-job-mark { display: grid; width: 18px; height: 18px; place-items: center; border: 1px solid var(--border); border-radius: 6px; background: rgb(255 255 255 / .025); }
+.foreman-job-mark i { width: 6px; height: 6px; border-radius: 50%; background: var(--info); }
+.foreman-job[data-state="waiting"] .foreman-job-mark i { background: var(--warning); }.foreman-job[data-state="failed"] .foreman-job-mark i { background: var(--danger); }
+.foreman-job-copy { display: grid; min-width: 0; gap: 3px; }
+.foreman-job-copy strong { overflow: hidden; font-size: 11.5px; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+.foreman-job-state { color: var(--muted-foreground); font-size: 10px; }
+.foreman-job-arrow { color: var(--faint); font-size: 11px; }
+.foreman-floor-empty { display: flex; flex: 1; min-height: 160px; flex-direction: column; align-items: center; justify-content: center; color: var(--muted-foreground); text-align: center; }
+.foreman-empty-mark { display: grid; width: 40px; height: 40px; place-items: center; margin-bottom: 9px; border: 1px solid var(--border); border-radius: 12px; background: rgb(255 255 255 / .025); color: var(--faint); }
+.foreman-empty-mark svg { width: 19px; height: 19px; }
+.foreman-floor-empty strong { color: var(--foreground); font-size: 12px; }.foreman-floor-empty p { margin: 2px 0 0; font-size: 11px; }
+.foreman-floor-foot { display: flex; align-items: center; gap: 7px; margin-top: auto; border-top: 1px solid var(--border-subtle); padding-top: 12px; color: var(--faint); font-size: 10px; }
+.foreman-floor-foot .foreman-signal { width: 5px; height: 5px; }
+@media(max-width:1020px) { .foreman-layout { grid-template-columns: minmax(0,1fr) 270px; }.foreman-orbit { right: 25px; width: 135px; }.foreman-heading { max-width: 70%; } }
+@media(max-width:820px) { .foreman-layout { grid-template-columns: 1fr; }.foreman-chat { height: min(64vh,680px); min-height: 440px; }.foreman-floor { min-height: 300px; }.foreman-floor-empty { min-height: 100px; } }
+@media(max-width:560px) { .foreman-header { min-height: 0; padding: 19px 17px; }.foreman-heading { max-width: 100%; }.foreman-header p { font-size: 13px; }.foreman-memory { align-items: flex-start; flex-direction: column; gap: 2px; }.foreman-orbit { right: -40px; width: 120px; opacity: .35; }.foreman-chat { height: 62vh; min-height: 420px; }.foreman-chat-head { padding: 10px 12px; }.foreman-messages { padding: 15px 12px; }.foreman-welcome { padding: 22px 8px; }.foreman-message { max-width: 94%; }.foreman-proposal { width: 100%; padding: 12px; }.foreman-compose { padding: 10px 10px 9px; }.foreman-compose textarea { min-height: 52px; }.foreman-compose button { width: 40px; height: 40px; }.foreman-floor { padding: 14px 12px 12px; } }
