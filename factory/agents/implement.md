@@ -12,6 +12,17 @@ If the approved specification has a material ambiguity or contradiction that
 prevents implementation, use `darkm return "what must change" "why it blocks the work"`
 and stop this step. Do not return for task size or ordinary decisions you can make.
 
+Treat approval as authorization for the plan's selected behavior and explicit
+recommendations. If the spec presents alternatives and recommends one, implement
+that choice unless it conflicts with the user's prompt or requires separate
+authorization. Before returning, check the latest prompt, approved spec, and
+repository for an answer; choose the smallest safe option consistent with them
+and record that decision in assumptions.md. Return only when a specific
+unresolved requirement or separate authorization blocks implementation. In that
+case, invoke `darkm return`; do not only write a blocker note and exit
+successfully. For missing dependencies or access, complete independent work
+and report the blocker as described below.
+
 Never ask questions or stop to wait for answers. Look for answers in the
 repository, make reasonable assumptions when necessary, and continue the work.
 Record assumptions in assumptions.md. If a concrete missing dependency or
