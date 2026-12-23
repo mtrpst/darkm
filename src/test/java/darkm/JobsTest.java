@@ -151,7 +151,7 @@ class JobsTest {
         Files.writeString(directory.resolve("factory/pipelines/default.yaml"), "steps:\n  - name: implement\n    agent: implement\n");
         Files.writeString(directory.resolve("factory/prompts/rules.md"), "Factory rules\n");
         Path codex = directory.resolve("bin/codex");
-        Files.writeString(codex, "#!/bin/sh\ncat > \"$DARKM_DIR/received.txt\"\n");
+        Files.writeString(codex, "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$DARKM_DIR/arguments.txt\"\ncat > \"$DARKM_DIR/received.txt\"\n");
         codex.toFile().setExecutable(true);
         Files.writeString(directory.resolve("factory/agents/implement.md"), "---\nharness: codex\ncommand: " + codex + "\n---\nAgent instructions\n");
         DarkMConfig config = DarkMConfig.load(directory.resolve("config.yaml"), Path.of("runner.yaml"));
@@ -162,10 +162,13 @@ class JobsTest {
             waitForState(store, id, "done");
             ObjectNode job = store.get("job", id);
             Path received = directory.resolve("state/jobs").resolve(id).resolve(job.path("work_directory").asText()).resolve("control/received.txt");
+            Path arguments = received.resolveSibling("arguments.txt");
             String prompt = Files.readString(received);
+            String codexArguments = Files.readString(arguments);
             assertTrue(prompt.contains("Factory rules"));
             assertTrue(prompt.contains("Agent instructions"));
             assertTrue(prompt.contains("Make a change"));
+            assertTrue(codexArguments.contains("-c\nmodel_reasoning_effort=\"xhigh\""));
         }
     }
 

@@ -15,7 +15,7 @@ steps:
   - name: approve-spec
     before: implement
     gate:
-      message: Approve this plan before implementation?
+      message: Approve this plan and its selected behavior before implementation?
       details: spec.md
       timeout: 72h
 
