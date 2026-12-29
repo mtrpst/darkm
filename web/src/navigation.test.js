@@ -98,7 +98,7 @@ test("sign in, find a job, then read what its steps printed", { timeout: 30000 }
   // Jobs open as a board, and the List button shows the same jobs as rows.
   await eventually(() => assert.ok(document.querySelector(".board-card")));
   assert.equal(document.querySelector("h1").textContent, "Jobs");
-  assert.deepEqual([...document.querySelectorAll("nav a")].map(link => link.textContent), ["Foreman", "Dashboard", "Jobs", "Automations", "Runners", "Settings"]);
+  assert.deepEqual([...document.querySelectorAll("nav a")].map(link => link.textContent), ["Foreman", "Jobs", "Dashboard", "Automations", "Runners", "Settings"]);
   assert.deepEqual([...document.querySelectorAll(".range button")].map(btn => btn.textContent), ["Board", "List"]);
   assert.deepEqual([...document.querySelectorAll(".board-column-head")].map(head => head.textContent), ["Queued0", "Running0", "Review0", "Done2"]);
   await act(async () => [...document.querySelectorAll(".range button")].find(button => button.textContent === "List").click());
@@ -148,10 +148,10 @@ test("sign in, find a job, then read what its steps printed", { timeout: 30000 }
 
   // Start a job from the form, and land on its page.
   await act(async () => { window.location.hash = "#/jobs"; });
-  await eventually(() => assert.ok(document.querySelector('a[href="#/new"]')));
-  await act(async () => document.querySelector('.page-head a[href="#/new"]').click());
+  await eventually(() => assert.ok(document.querySelector('button[title="New job (n)"]')));
+  await act(async () => document.querySelector('button[title="New job (n)"]').click());
   await eventually(() => assert.ok(document.querySelector("#new-job-pipeline")));
-  assert.equal(document.querySelector("h1").textContent, "New job");
+  assert.equal(document.querySelector("h1").textContent, "Jobs");
   assert.equal(document.querySelector('nav a[aria-current="page"]').textContent, "Jobs");
   assert.equal(document.querySelector("#new-job-pipeline").value, "coding", "the default pipeline is chosen");
   assert.equal(document.querySelector("#new-job-repo").value, "owner/repo");
@@ -163,12 +163,12 @@ test("sign in, find a job, then read what its steps printed", { timeout: 30000 }
   await choose("#new-job-pipeline", "spec");
   assert.equal(document.querySelector("#new-job-pipeline-about p").textContent, "Write a spec.");
   await type("#new-job-prompt", "  Write a spec for dark mode\n\nCover the settings page.  ");
-  assert.match(document.querySelector(".field-hint").textContent, /Write a spec for dark mode/);
+  assert.match(document.querySelector("#new-job-prompt").parentElement.textContent, /Write a spec for dark mode/);
   await act(async () => start().click());
   await eventually(() => assert.equal(document.querySelector("h1").textContent, "Center the toasts"));
   assert.equal(started.length, 1);
   assert.match(started[0].key, /^ui-/);
-  assert.deepEqual({ ...started[0], key: undefined }, { key: undefined, pipeline: "spec", vars: { repo: "owner/repo" }, prompt: "Write a spec for dark mode\n\nCover the settings page." });
+  assert.deepEqual({ ...started[0], key: undefined }, { key: undefined, pipeline: "spec", vars: { repo: "owner/repo" }, prompt: "Write a spec for dark mode\n\nCover the settings page.", provider: "github" });
 
   // #/settings/presets and #/settings/pipelines redirect cleanly to #/settings/factory and render Factory.
   await act(async () => { window.location.hash = "#/settings/presets"; });

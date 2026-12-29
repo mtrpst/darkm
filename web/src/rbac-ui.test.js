@@ -101,52 +101,6 @@ test("Viewer UI hides write/admin controls, skips /api/v1/setup, and opens My Ac
   assert.doesNotMatch(document.querySelector('[aria-labelledby="automations-title"]')?.textContent || "", /create one/);
 });
 
-test("Admin Settings -> Team lists members, guards sole admin, and creates one-time fragment invite", { timeout: 30000 }, async context => {
-  const members = [
-    { id: "usr_1", role: "admin", github_login: "boss", name: "Boss", email: "boss@team.example", avatar_url: "", disabled_at: null, last_seen_at: "2026-11-26T12:00:00Z", created_at: "2026-11-01T00:00:00Z" },
-    { id: "usr_2", role: "member", github_login: "dev", name: "Dev", email: "dev@team.example", avatar_url: "", disabled_at: null, last_seen_at: "2026-11-26T11:00:00Z", created_at: "2026-11-02T00:00:00Z" },
-  ];
-  let invites = [];
-
-  await mountApp(context, {
-    url: "http://localhost/#/settings/team",
-    fetchImpl: async (url, options = {}) => {
-      if (url === "/api/v1/auth/status") return reply(200, { authenticated: true, methods: ["github"], token_signin_enabled: false });
-      if (url === "/api/v1/me") return reply(200, { auth_method: "github", role: "admin", version: "v1.0.0", user: { id: "usr_1", github_login: "boss", name: "Boss", email: "boss@team.example", avatar_url: "" } });
-      if (url === "/api/v1/setup") return reply(200, { ready: true, checks: [], projects: [] });
-      if (url === "/api/v1/runners") return reply(200, { runners: [], queue: { waiting: 0 } });
-      if (url === "/api/v1/team/members") return reply(200, { members });
-      if (url === "/api/v1/team/invites" && (!options.method || options.method === "GET")) return reply(200, { invites });
-      if (url === "/api/v1/team/invites" && options.method === "POST") {
-        const body = JSON.parse(options.body);
-        const inv = { id: "inv_1", role: body.role, github_login: body.github_login, created_by: "usr_1", expires_at: "2026-12-03T00:00:00Z", created_at: "2026-11-26T12:00:00Z" };
-        invites = [inv];
-        return reply(201, { invite: inv, invite_url: "https://darkm.example.com/#/invite#minv_onetime" });
-      }
-      return reply(404, { error: `unexpected ${url}` });
-    },
-  });
-
-  await eventually(() => assert.equal(document.querySelector("h1")?.textContent, "Team"));
-  await eventually(() => assert.ok(document.querySelector('tr[data-member="boss"]')));
-  // Sole admin role dropdown and Disable button are disabled.
-  assert.equal(document.querySelector('select[aria-label="Role for boss"]').disabled, true);
-  assert.equal(document.querySelector('select[aria-label="Role for dev"]').disabled, false);
-
-  // Create invite and check one-time fragment banner.
-  const input = document.querySelector("#invite-target-value");
-  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value").set;
-  await act(async () => {
-    setter.call(input, "newdev");
-    input.dispatchEvent(new window.Event("input", { bubbles: true }));
-  });
-  await act(async () => {
-    document.querySelector(".team-invite-form button[type='submit']").click();
-  });
-  await eventually(() => assert.match(document.querySelector(".team-invite-url")?.textContent || "", /#\/invite#minv_onetime/));
-  await eventually(() => assert.ok(document.querySelector('tr[data-invite="inv_1"]')));
-});
-
 test("Member UI passes role through App to Day-1 empty states on Dashboard, Jobs, Runners, and New Job", { timeout: 30000 }, async context => {
   await mountApp(context, {
     url: "http://localhost/#/dashboard",
@@ -181,7 +135,7 @@ test("Member UI passes role through App to Day-1 empty states on Dashboard, Jobs
   });
   await eventually(() => assert.ok(document.querySelector(".runners-empty")));
   assert.equal(document.querySelector('a[href="#/settings/tokens"]'), null, "member must not see admin-only Tokens link on Runners");
-  assert.match(document.querySelector(".runners-empty").textContent, /Ask an admin/);
+  assert.match(document.querySelector(".runners-empty").textContent, /server.local_workers/);
 
   // New Job with 0 repos hides admin-only Projects link from member.
   await act(async () => {

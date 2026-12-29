@@ -12,9 +12,16 @@ test("legacy new job links open creation inside Jobs, including retry prefill", 
 });
 
 test("each Settings page has its own route", () => {
-  for (const page of ["overview", "projects", "github", "linear", "tokens", "factory", "account"]) {
+  for (const page of ["overview", "projects", "github", "tokens", "factory", "account"]) {
     assert.deepEqual(routeFromHash(settingsHref(page)), { view: "settings", jobID: "", page });
     assert.equal(redirectFor(settingsHref(page)), "");
+  }
+});
+
+test("unsupported team and Linear settings routes return to the overview", () => {
+  for (const page of ["team", "linear"]) {
+    assert.deepEqual(routeFromHash(settingsHref(page)), { view: "settings", jobID: "", page: "overview" });
+    assert.equal(redirectFor(settingsHref(page)), "#/settings/overview");
   }
 });
 
