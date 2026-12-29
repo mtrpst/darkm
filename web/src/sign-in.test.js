@@ -79,7 +79,7 @@ test("SignIn shows token creation helper hint immediately when token sign-in is 
   assert.ok(input);
   assert.ok(hint, "expected token helper hint before any error occurs");
   assert.equal(input.getAttribute("aria-describedby"), "token-hint");
-  assert.match(hint.textContent, /darkm token create <name>/);
+  assert.match(hint.textContent, /\.darkm\/darkm-web\.token/);
   assert.equal(document.querySelector('[role="alert"]'), null);
 });
 

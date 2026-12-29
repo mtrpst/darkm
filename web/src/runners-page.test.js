@@ -59,7 +59,7 @@ test("Runners: removing an offline runner asks first, then drops it from the fle
   assert.deepEqual(removed, ["old-laptop"]);
 });
 
-test("Runners empty state shows role-aware Tokens CTA and copyable runner.yaml and start command", { timeout: 30000 }, async context => {
+test("Runners empty state explains how local workers start", { timeout: 30000 }, async context => {
   const dom = new JSDOM('<div id="root"></div>', { url: "https://darkm.example/#/runners" });
   const previous = new Map();
   for (const name of ["window", "document", "navigator", "localStorage", "Event", "MouseEvent", "HTMLElement", "getComputedStyle", "IS_REACT_ACT_ENVIRONMENT"]) {
@@ -91,29 +91,14 @@ test("Runners empty state shows role-aware Tokens CTA and copyable runner.yaml a
 
   const panel = document.querySelector("section.panel.runners-empty");
   assert.ok(panel, "expected structured runners-empty panel");
-  assert.ok(panel.querySelector('a[href="#/settings/tokens"]'), "admin sees Tokens CTA");
-  assert.match(panel.textContent, /control_plane: https:\/\/darkm\.example/);
-  assert.match(panel.textContent, /darkm runner start/);
-
-  const copyYamlBtn = panel.querySelector('button[aria-label="Copy runner.yaml"]');
-  const copyStartBtn = panel.querySelector('button[aria-label="Copy start command"]');
-  assert.ok(copyYamlBtn);
-  assert.ok(copyStartBtn);
-  await act(async () => copyYamlBtn.click());
-  await act(async () => copyStartBtn.click());
-  assert.equal(copied.length, 2);
-  assert.match(copied[0], /control_plane: https:\/\/darkm\.example/);
-  assert.equal(copied[1], "darkm runner start");
-  assert.match(copyYamlBtn.textContent, /Copied/);
-  assert.match(copyStartBtn.textContent, /Copied/);
-
-  // Non-admin roles (member, viewer) must not see dead-end #/settings/tokens link.
+  assert.match(panel.textContent, /server.local_workers/);
+  // Non-admin roles (member, viewer) see the same local worker guidance.
   for (const role of ["member", "viewer"]) {
     await act(async () => root.render(React.createElement(RunnersPage, { runners: [], queue: { waiting: 0 }, loaded: true, role })));
     const nonAdminPanel = document.querySelector("section.panel.runners-empty");
     assert.ok(nonAdminPanel);
     assert.equal(nonAdminPanel.querySelector('a[href="#/settings/tokens"]'), null, `${role} must not see admin-only Tokens link`);
-    assert.match(nonAdminPanel.textContent, /Ask an admin/);
+    assert.match(nonAdminPanel.textContent, /server.local_workers/);
   }
 });
 

@@ -446,7 +446,7 @@ test("Automations renders list skeleton and shows option loading + retryable err
   assert.equal(document.querySelectorAll("#automation-run-repo option").length, 2);
 });
 
-test("Settings Account and Team show skeletons on cold load, preserve cached data across tab switches, and clear on sign-out", { timeout: 30000 }, async context => {
+test("Settings Account shows skeletons on cold load, preserves cached data across tab switches, and clears on sign-out", { timeout: 30000 }, async context => {
   let holdRoutes = new Set(["/api/v1/me/sessions", "/api/v1/team/members", "/api/v1/team/invites"]);
   const pending = new Map();
   let signedIn = true;
@@ -511,22 +511,9 @@ test("Settings Account and Team show skeletons on cold load, preserve cached dat
   await eventually(() => assert.match(document.querySelector(".session-list")?.textContent || "", /Chrome v1/));
   assert.equal(document.querySelector(".settings-skeleton"), null);
 
-  // Cold load on Team shows SettingsHead + TeamMembersSkeleton + TeamInvitesSkeleton.
-  await go("#/settings/team");
-  await eventually(() => assert.equal(document.querySelector("h1")?.textContent, "Team"));
-  assert.ok(document.querySelector(".settings-head"));
-  assert.equal(document.querySelectorAll(".team-skeleton[role='status'][aria-busy='true']").length, 2);
-  assert.equal(document.querySelectorAll(".skeleton-team-row").length, 3);
-  assert.equal(document.querySelectorAll(".skeleton-invite-row").length, 2);
-  assert.equal(document.querySelector("p.page-note[role='status']"), null);
-
-  await release("/api/v1/team/members");
-  await release("/api/v1/team/invites");
-  await eventually(() => assert.match(document.querySelector('tr[data-member="boss"]')?.textContent || "", /Boss v1/));
-  assert.ok(document.querySelector('tr[data-invite="inv_1"]'));
-
   // Switch back to My Account while requests are held: cached sessions render immediately with refresh spinner.
   sessionAgent = "Chrome v2";
+  await go("#/settings/overview");
   await go("#/settings/account");
   assert.equal(document.querySelector("h1")?.textContent, "My Account");
   assert.equal(document.querySelector(".settings-skeleton"), null, "Account renders cached sessions immediately");
@@ -536,19 +523,7 @@ test("Settings Account and Team show skeletons on cold load, preserve cached dat
   await eventually(() => assert.match(document.querySelector(".session-list")?.textContent || "", /Chrome v2/));
   await eventually(() => assert.equal(document.querySelector(".settings-refresh"), null));
 
-  // Switch back to Team while requests are held: cached members & invites render immediately with refresh spinner.
-  memberName = "Boss v2";
-  await go("#/settings/team");
-  assert.equal(document.querySelector("h1")?.textContent, "Team");
-  assert.equal(document.querySelector(".team-skeleton"), null, "Team renders cached content immediately");
-  assert.match(document.querySelector('tr[data-member="boss"]')?.textContent || "", /Boss v1/);
-  assert.ok(document.querySelector('.settings-refresh[aria-label="Refreshing Team"]'));
-  await release("/api/v1/team/members");
-  await release("/api/v1/team/invites");
-  await eventually(() => assert.match(document.querySelector('tr[data-member="boss"]')?.textContent || "", /Boss v2/));
-  await eventually(() => assert.equal(document.querySelector(".settings-refresh"), null));
-
-  // Sign out clears useResource cache so Team cold-loads with skeletons on next sign-in.
+  // Sign out clears the account cache so sessions cold-load on next sign-in.
   await act(async () => document.querySelector('button[aria-label="Sign out"]').click());
   await eventually(() => assert.ok(document.querySelector("#token")));
   const tokenInput = document.querySelector("#token");
@@ -558,6 +533,6 @@ test("Settings Account and Team show skeletons on cold load, preserve cached dat
     tokenInput.dispatchEvent(new window.Event("input", { bubbles: true }));
   });
   await act(async () => document.querySelector("form button").click());
-  await eventually(() => assert.equal(document.querySelector("h1")?.textContent, "Team"));
-  assert.equal(document.querySelectorAll(".team-skeleton").length, 2, "Team cache cleared on sign-out");
+  await eventually(() => assert.equal(document.querySelector("h1")?.textContent, "My Account"));
+  assert.ok(document.querySelector(".settings-skeleton"), "account cache cleared on sign-out");
 });

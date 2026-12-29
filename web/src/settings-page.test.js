@@ -258,7 +258,7 @@ test("Settings: a new install opens on the overview, each page has a route, and 
   await eventually(() => assert.equal(heading(), "Overview"));
   assert.equal(marked(), "Overview");
   assert.equal(document.querySelector('nav[aria-label="Primary"] a[aria-current="page"]').textContent, "Settings");
-  assert.deepEqual([...document.querySelectorAll(".settings-nav a")].map(link => link.getAttribute("href")), ["#/settings/overview", "#/settings/projects", "#/settings/github", "#/settings/linear", "#/settings/tokens", "#/settings/team", "#/settings/factory", "#/settings/account"]);
+  assert.deepEqual([...document.querySelectorAll(".settings-nav a")].map(link => link.getAttribute("href")), ["#/settings/overview", "#/settings/projects", "#/settings/github", "#/settings/tokens", "#/settings/factory", "#/settings/account"]);
   await eventually(() => assert.match(document.querySelector(".page-sub").textContent, /1 of 3 required steps/));
   assert.ok(document.querySelector('[aria-label="Settings need attention"]'));
   assert.ok(document.querySelector('a[aria-label="Open Projects settings"][href="#/settings/projects"]'));
@@ -304,24 +304,6 @@ test("Settings: a new install opens on the overview, each page has a route, and 
   assert.match(document.querySelector(".settings-facts").textContent, /Auto-merge.*On/);
   assert.deepEqual([...document.querySelectorAll(".settings-row .pill")].map(pill => pill.textContent), ["Protected", "Not protected"]);
   assert.equal(document.querySelectorAll(".settings-warnings li").length, 2);
-
-  // Linear: off, and how to turn it on.
-  await go("#/settings/linear");
-  await eventually(() => assert.equal(heading(), "Linear"));
-  assert.equal(marked(), "Linear");
-  await eventually(() => assert.match(document.querySelector(".settings-howto")?.textContent || "", /LINEAR_CLIENT_ID and LINEAR_CLIENT_SECRET/));
-  const guide = document.querySelector(".settings-howto a");
-  assert.equal(guide.getAttribute("href"), "https://example.com/linear.md#set-it-up");
-  assert.match(guide.textContent, /setup guide/);
-
-  // Linear on, with no projects or teams mapped, says so rather than showing an empty list.
-  linear = true;
-  await go("#/settings/github");
-  await eventually(() => assert.equal(heading(), "GitHub"));
-  await go("#/settings/linear");
-  await eventually(() => assert.match(document.querySelector(".settings-facts")?.textContent || "", /app-1/));
-  assert.equal(document.querySelector('[aria-labelledby="teams-title"] .list'), null);
-  assert.match(document.querySelector('[aria-labelledby="teams-title"] .empty').textContent, /No projects or teams are mapped/);
 
   // Factory: #/settings/presets and #/settings/pipelines redirect cleanly to #/settings/factory; shows identity, edit locations, horizontal pipelines, extends/override badges, click-to-inspect scripts & prompts, grouped agents, linked automations, and read-only.
   await go("#/settings/presets");
@@ -449,21 +431,21 @@ test("Settings: a new install opens on the overview, each page has a route, and 
   await act(async () => revokedToggle().click());
   assert.equal(document.querySelector('[aria-label="Revoked tokens"]'), null);
 
-  // Creating a new token exposes Person, Bot (run & read-only), and Runner options, shows the full value once with a copy button, and adds its row with a prefix.
+  // Creating a new token exposes Person and Bot (run & read-only) options, shows the full value once with a copy button, and adds its row with a prefix.
   await act(async () => [...document.querySelectorAll("button")].find(button => button.textContent.includes("New token")).click());
   assert.deepEqual(
     [...document.querySelectorAll("#token-role option")].map(option => option.textContent),
-    ["Person (full access)", "Bot — run & inspect (MCP / API)", "Bot — read-only (MCP / API)", "Runner"],
+    ["Person (full access)", "Bot — run & inspect (MCP / API)", "Bot — read-only (MCP / API)"],
   );
   await type("#token-name", "mac-mini");
   await act(async () => {
     const select = document.querySelector("#token-role");
-    select.value = "runner";
+    select.value = "operator";
     select.dispatchEvent(new window.Event("change", { bubbles: true }));
   });
   await act(async () => document.querySelector('.token-form button[type="submit"]').click());
   await eventually(() => assert.ok(document.querySelector('[aria-label="New token value"]')));
-  assert.deepEqual(created, [{ name: "mac-mini", role: "runner" }]);
+  assert.deepEqual(created, [{ name: "mac-mini", role: "operator" }]);
   const reveal = document.querySelector('[aria-label="New token value"]');
   assert.match(reveal.textContent, /won't be shown again/i);
   assert.equal(reveal.querySelector(".token-secret").textContent, `mch_abcd${"0".repeat(60)}`);
@@ -471,7 +453,7 @@ test("Settings: a new install opens on the overview, each page has a route, and 
   assert.equal(copiedText, `mch_abcd${"0".repeat(60)}`);
   assert.match(reveal.textContent, /Copied/);
   assert.equal(document.querySelectorAll('[aria-label="Tokens"] .token-row').length, 3);
-  assert.match(document.querySelectorAll('[aria-label="Tokens"] .token-row')[2].textContent, /mac-mini.*Runner.*mch_abcd…/);
+  assert.match(document.querySelectorAll('[aria-label="Tokens"] .token-row')[2].textContent, /mac-mini.*Person.*mch_abcd…/);
   await act(async () => document.querySelector('[aria-label="Dismiss token"]').click());
   assert.equal(document.querySelector('[aria-label="New token value"]'), null);
 
@@ -505,7 +487,7 @@ test("Settings: a new install opens on the overview, each page has a route, and 
   // Regenerating a legacy token asks first, reveals the new token once, updates its prefix, and keeps revoked rows hidden.
   await act(async () => document.querySelector('[aria-label="Regenerate vm-runner"]').click());
   assert.deepEqual(regenerated, [], "regenerating asks first");
-  assert.match(document.querySelector('[aria-label="Regenerate vm-runner?"]').textContent, /update the runner/);
+  assert.match(document.querySelector('[aria-label="Regenerate vm-runner?"]').textContent, /old token and sessions stop working/);
   await act(async () => [...document.querySelectorAll('[aria-label="Regenerate vm-runner?"] button')].find(button => button.textContent === "Regenerate").click());
   await eventually(() => assert.equal(document.querySelector(".token-secret")?.textContent, `mch_ef99${"1".repeat(60)}`));
   assert.deepEqual(regenerated, ["vm-runner"]);
@@ -661,7 +643,7 @@ test("Settings: cold loads show layout-matched skeletons, cached tab switches re
   assert.ok(document.querySelector(".settings-head .page-sub .skeleton-sub"), "subtitle geometry reserved while loading");
   assert.equal(document.querySelector(".settings-skeleton")?.getAttribute("role"), "status");
   assert.match(document.querySelector(".settings-skeleton").textContent, /Checking setup/);
-  assert.equal(document.querySelectorAll(".settings-skeleton .setup-check").length, 4);
+  assert.equal(document.querySelectorAll(".settings-skeleton .setup-check").length, 5);
   assert.equal(document.querySelector("p.page-note[role='status']"), null);
   assert.equal(document.querySelector(".settings-refresh"), null, "no refresh indicator during cold load");
 
@@ -672,19 +654,12 @@ test("Settings: cold loads show layout-matched skeletons, cached tab switches re
   assert.match(document.querySelector(".settings-skeleton").textContent, /Loading projects/);
   assert.equal(document.querySelectorAll(".settings-skeleton .project-row").length, 2);
 
-  // Cold load on GitHub, Linear, Tokens, Presets: each shows layout-matched skeletons and header action placeholders.
+  // Cold load on GitHub, Tokens, Presets: each shows layout-matched skeletons and header action placeholders.
   await go("#/settings/github");
   await eventually(() => assert.equal(heading(), "GitHub"));
   assert.ok(document.querySelector(".settings-head .page-sub .skeleton-sub"));
   assert.match(document.querySelector(".settings-skeleton").textContent, /Asking GitHub/);
   assert.equal(document.querySelectorAll(".settings-skeleton .settings-fact").length, 3);
-
-  await go("#/settings/linear");
-  await eventually(() => assert.equal(heading(), "Linear"));
-  assert.ok(document.querySelector(".settings-head .page-sub .skeleton-sub"));
-  assert.ok(document.querySelector(".settings-head-actions .skeleton-pill"), "Linear reserves status pill geometry");
-  assert.match(document.querySelector(".settings-skeleton").textContent, /Loading Linear/);
-  assert.equal(document.querySelectorAll(".settings-skeleton .settings-fact").length, 4);
 
   await go("#/settings/tokens");
   await eventually(() => assert.equal(heading(), "Tokens"));
@@ -718,8 +693,6 @@ test("Settings: cold loads show layout-matched skeletons, cached tab switches re
   await go("#/settings/github");
   await eventually(() => assert.match(document.querySelector(".settings-facts")?.textContent || "", /darkm-bot/));
   assert.match(document.querySelector(".settings-facts").textContent, /Auto-merge.*Observe mode/);
-  await go("#/settings/linear");
-  await eventually(() => assert.match(document.querySelector(".settings-howto")?.textContent || "", /LINEAR_CLIENT_ID/));
   await go("#/settings/tokens");
   await eventually(() => assert.equal(document.querySelectorAll('[aria-label="Tokens"] .token-row').length, 1));
   await go("#/settings/factory");
@@ -748,15 +721,16 @@ test("Settings: cold loads show layout-matched skeletons, cached tab switches re
   await eventually(() => assert.match(document.querySelector(".settings-facts").textContent, /darkm-bot-v2/));
   await eventually(() => assert.equal(document.querySelector(".settings-refresh"), null));
 
-  // Background revalidation error on a cached tab shows an alert while keeping cached content visible.
-  failRoutes.set("/api/v1/settings/linear", "linear api unavailable");
-  await go("#/settings/linear");
+  // A background refresh error leaves the previously loaded GitHub settings visible.
+  failRoutes.set("/api/v1/settings/github", "github api unavailable");
+  await go("#/settings/factory");
+  await go("#/settings/github");
   assert.equal(document.querySelector(".settings-skeleton"), null);
-  assert.match(document.querySelector(".settings-howto").textContent, /LINEAR_CLIENT_ID/);
-  await release("/api/v1/settings/linear");
-  await eventually(() => assert.match(document.querySelector('[role="alert"]')?.textContent || "", /Linear api unavailable\./));
-  assert.match(document.querySelector(".settings-howto").textContent, /LINEAR_CLIENT_ID/, "cached Linear view stays visible on refresh failure");
-  failRoutes.delete("/api/v1/settings/linear");
+  assert.match(document.querySelector(".settings-facts").textContent, /darkm-bot-v2/);
+  await release("/api/v1/settings/github");
+  await eventually(() => assert.match(document.querySelector('[role="alert"]')?.textContent || "", /Github api unavailable\./));
+  assert.match(document.querySelector(".settings-facts").textContent, /darkm-bot-v2/);
+  failRoutes.delete("/api/v1/settings/github");
 
   // Tokens and Presets also render immediately from SWR cache while background refresh is pending.
   await go("#/settings/tokens");
@@ -976,7 +950,7 @@ test("Settings: mutations on cached Projects and Tokens tabs are not overwritten
   await eventually(() => assert.match(document.querySelector(".setup-projects").textContent, /owner\/mobile/));
 });
 
-test("Settings surfaces gate/trigger presets, inputs/on_merge/runs_on, linear.projects, github_issues, and reload copy", { timeout: 30000 }, async context => {
+test("Settings surfaces gate/trigger presets, inputs/on_merge/runs_on, GitHub Issues status, and reload copy", { timeout: 30000 }, async context => {
   const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/#/settings/overview" });
   const previous = new Map();
   for (const name of ["window", "document", "navigator", "localStorage", "Event", "MouseEvent", "HTMLElement", "getComputedStyle", "fetch", "IS_REACT_ACT_ENVIRONMENT"]) {
@@ -1143,25 +1117,7 @@ test("Settings surfaces gate/trigger presets, inputs/on_merge/runs_on, linear.pr
   await eventually(() => assert.match(document.querySelector(".setup-checks")?.textContent || "", /OptionalGitHub Issues.*Off\. This is optional\./));
   await go("#/settings/github");
   await eventually(() => assert.match(issuesSection(), /GitHub Issues.*Off/));
-  assert.match(issuesSection(), /github_issues.*allowed_users.*darkm reload/);
-
-  // Settings → Linear shows linear.projects without a misleading "No teams are mapped" message.
-  await go("#/settings/linear");
-  await eventually(() => assert.equal(heading(), "Linear"));
-  await eventually(() => assert.ok(document.querySelector('[aria-labelledby="linear-projects-title"]')));
-  assert.match(document.querySelector('[aria-labelledby="linear-projects-title"]').textContent, /DarkM.*owner\/app/);
-  assert.equal(document.querySelector('[aria-labelledby="teams-title"]'), null, "project-only config hides empty teams section");
-  assert.doesNotMatch(document.querySelector(".settings-body").textContent, /No teams are mapped/);
-
-  // When both projects and teams are mapped, both sections render with precedence copy.
-  linearMode = "both";
-  await go("#/settings/github");
-  await eventually(() => assert.equal(heading(), "GitHub"));
-  await go("#/settings/linear");
-  await eventually(() => assert.ok(document.querySelector('[aria-labelledby="teams-title"]')));
-  assert.match(document.querySelector('[aria-labelledby="linear-projects-title"]').textContent, /take precedence over team mappings/);
-  assert.match(document.querySelector('[aria-labelledby="linear-projects-title"]').textContent, /DarkM.*owner\/app/);
-  assert.match(document.querySelector('[aria-labelledby="teams-title"]').textContent, /ENG.*owner\/eng/);
+  assert.match(issuesSection(), /GitHub Issues triggers are not supported yet/);
 
   // Settings → Factory (reached via legacy #/settings/pipelines) displays directory layout, exact preset edit path, gate, trigger, inputs, on_merge, runs_on, empty agents/automations states, and reload copy.
   await go("#/settings/pipelines");

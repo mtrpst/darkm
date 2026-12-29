@@ -117,7 +117,7 @@ test("pipelineInputs, initialInputValues, canStart and runRequest handle declare
 });
 
 test("harness labels show online status and model placeholders match the selected harness", () => {
-  assert.deepEqual(supportedHarnesses, ["agy", "claude", "codex", "pi"]);
+  assert.deepEqual(supportedHarnesses, ["codex"]);
   assert.equal(harnessOptionLabel("claude", new Set()), "Claude Code");
   assert.equal(harnessOptionLabel("claude", new Set(["claude"])), "Claude Code");
   assert.equal(harnessOptionLabel("codex", new Set(["claude"])), "Codex (no online runner)");
@@ -320,23 +320,15 @@ test("NewJobPage lets you pick an optional harness and model and clears model wh
 
   await eventually(() => assert.ok(document.querySelector("#new-job-harness")));
   const harnessOptions = [...document.querySelectorAll("#new-job-harness option")].map(opt => opt.textContent);
-  assert.deepEqual(harnessOptions, [
-    "Pipeline default",
-    "Antigravity (no online runner)",
-    "Claude Code",
-    "Codex (no online runner)",
-    "Pi (no online runner)",
-  ]);
+  assert.deepEqual(harnessOptions, ["Pipeline default", "Codex (no online runner)"]);
 
   const modelInput = () => document.querySelector("#new-job-model");
   assert.equal(modelInput().placeholder, "Pipeline / harness default");
 
-  await choose("#new-job-harness", "claude");
-  assert.match(modelInput().placeholder, /sonnet|opus/);
-  await type("#new-job-model", "opus");
-  assert.equal(modelInput().value, "opus");
+  await type("#new-job-model", "custom-model");
+  assert.equal(modelInput().value, "custom-model");
 
-  // Switching harness clears model and updates placeholder.
+  // Switching from the pipeline default to Codex clears the model.
   await choose("#new-job-harness", "codex");
   assert.equal(modelInput().value, "");
   assert.match(modelInput().placeholder, /gpt-5-codex/);
@@ -347,7 +339,7 @@ test("NewJobPage lets you pick an optional harness and model and clears model wh
   await eventually(() => assert.equal(submitted.length, 1));
   assert.deepEqual(
     { ...submitted[0], key: undefined },
-    { key: undefined, pipeline: "coding", vars: { repo: "owner/repo" }, prompt: "Add tests for harness selection", harness: "codex", model: "gpt-5-codex" },
+    { key: undefined, pipeline: "coding", vars: { repo: "owner/repo" }, prompt: "Add tests for harness selection", provider: "github", harness: "codex", model: "gpt-5-codex" },
   );
 });
 
@@ -373,7 +365,7 @@ test("NewJobPage still loads when /api/v1/runners fails", { timeout: 30000 }, as
 
   await eventually(() => assert.ok(document.querySelector("#new-job-harness")));
   const harnessOptions = [...document.querySelectorAll("#new-job-harness option")].map(opt => opt.textContent);
-  assert.deepEqual(harnessOptions, ["Pipeline default", "Antigravity", "Claude Code", "Codex", "Pi"]);
+  assert.deepEqual(harnessOptions, ["Pipeline default", "Codex"]);
   assert.equal(document.querySelector(".page-warning"), null, "runners fetch error must not show false 0-runner warning");
 });
 
@@ -421,7 +413,7 @@ test("NewJobPage replaces form with role-aware empty state when 0 repos exist, a
   assert.match(warning.textContent, /No runners are online/);
   assert.ok(warning.querySelector('a[href="#/runners"]'), "warning links to #/runners");
   const staleHarnessOptions = [...document.querySelectorAll("#new-job-harness option")].map(opt => opt.textContent);
-  assert.deepEqual(staleHarnessOptions, ["Pipeline default", "Antigravity", "Claude Code", "Codex", "Pi"], "stale offline runner must not populate onlineHarnesses");
+  assert.deepEqual(staleHarnessOptions, ["Pipeline default", "Codex"], "stale offline runner must not populate onlineHarnesses");
   await type("#new-job-prompt", "Queue even while offline");
   assert.equal(document.querySelector('form.new-job button[type="submit"]').disabled, false, "0-runner warning is non-blocking");
 

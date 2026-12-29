@@ -23,12 +23,12 @@ test("Runners shows each runner and when it last made contact", async context =>
   const html = renderToStaticMarkup(React.createElement(RunnersPage, { loaded: true, runners: [{ name: "mac-mini", last_contact: new Date().toISOString() }, { name: "lost", last_contact: "2026-01-01T00:00:00Z" }] }));
   for (const want of [/mac-mini/, /Online/, /Not responding/, /Last contact/, /1 of 2 online, 0 of 1 slot busy/]) assert.match(html, want);
   const emptyAdmin = renderToStaticMarkup(React.createElement(RunnersPage, { loaded: true, runners: [], role: "admin" }));
-  assert.match(emptyAdmin, /href="#\/settings\/tokens"/);
-  assert.match(emptyAdmin, /darkm runner start/);
+  assert.match(emptyAdmin, /server.local_workers/);
+  assert.doesNotMatch(emptyAdmin, /darkm runner start/);
   const emptyMember = renderToStaticMarkup(React.createElement(RunnersPage, { loaded: true, runners: [], role: "member" }));
   assert.doesNotMatch(emptyMember, /#\/settings\/tokens/);
-  assert.match(emptyMember, /Ask an admin/);
-  assert.match(emptyMember, /darkm runner start/);
+  assert.match(emptyMember, /server.local_workers/);
+  assert.doesNotMatch(emptyMember, /darkm runner start/);
 });
 
 test("Runners shows where each runner runs, its slots and what it is doing", async context => {

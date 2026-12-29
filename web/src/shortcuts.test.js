@@ -189,7 +189,7 @@ test("global n shortcut navigates to #/new outside inputs/modals and ignores inp
     document.body.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "n", bubbles: true, cancelable: true }));
   });
   await eventually(() => assert.equal(window.location.hash, "#/new"));
-  await eventually(() => assert.equal(document.querySelector("h1")?.textContent, "New job"));
+  await eventually(() => assert.ok(document.querySelector(".jobs-create")));
 });
 
 test("global n shortcut does nothing for viewer role", { timeout: 30000 }, async context => {
