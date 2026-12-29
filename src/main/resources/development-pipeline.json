@@ -1,0 +1,22 @@
+{
+  "name": "Development workflow",
+  "description": "Investigate a work item, develop in parallel, review the result and create a pull request. Inspect and adapt this draft before publishing.",
+  "inputs": {},
+  "start": "checkout",
+  "steps": [
+    {"id":"checkout","name":"Checkout","type":"command","run":"checkout.sh","next":"plan"},
+    {"id":"plan","name":"Investigate and plan","type":"agent","agent":"spec","instructions":"Investigate the work item and repository. Divide the implementation into backend and frontend responsibilities, state their shared interfaces, and explain how their changes will be integrated and verified.","next":"approve-plan"},
+    {"id":"approve-plan","name":"Approve plan","type":"approval","message":"Review the proposed plan before implementation.","details":"spec.md","outcomes":{"approved":"development","changes":"plan","stop":null}},
+    {"id":"development","name":"Parallel development","type":"parallel","branches":["backend","frontend"],"next":"integrate"},
+    {"id":"backend","name":"Backend","type":"agent","agent":"implement","instructions":"Work only on the backend part assigned by the approved plan. Coordinate using the interfaces in that plan. Do not edit the frontend slice. Preserve your changes in this workspace for integration."},
+    {"id":"frontend","name":"Frontend","type":"agent","agent":"implement","instructions":"Work only on the frontend part assigned by the approved plan. Coordinate using the interfaces in that plan. Do not edit the backend slice. Preserve your changes in this workspace for integration."},
+    {"id":"integrate","name":"Integrate changes","type":"agent","agent":"implement","integrate":true,"maxAttempts":3,"instructions":"Integrate the parallel workspaces into this branch, including committed and uncommitted changes. Resolve conflicts, verify that both contributions are present, and commit the integrated result. Report integrated only when both contributions have been checked and combined; otherwise report blocked with an explanation.","outcomes":{"integrated":"prepare-review","blocked":"integrate"}},
+    {"id":"prepare-review","name":"Check changes for review","type":"command","run":"set -e\nbase_ref=\"${DARKM_BASE_REF:-origin/HEAD}\"\nif [ \"$(git rev-list --count \"$base_ref..HEAD\")\" -eq 0 ]; then\n  echo 'No committed changes to review. Inspect the agent output and workspace before deciding how to continue.' >&2\n  exit 1\nfi\nif [ -n \"$(git status --porcelain)\" ]; then\n  echo 'The integrated changes include uncommitted files.' >&2\n  exit 1\nfi","next":"verify"},
+    {"id":"verify","name":"Run verification","type":"agent","agent":"implement","instructions":"Run the checks appropriate to the approved plan and integrated change. Fix and commit only problems those checks reveal. Report checks you could not run.","next":"review"},
+    {"id":"review","name":"Independent review","type":"command","run":"set -e\nreview.sh\ndarkm verdict > \"$DARKM_OUTCOME_FILE\"","outcomes":{"accepted":"publish","revision_needed":"revise","human_decision_needed":"review-decision"}},
+    {"id":"review-decision","name":"Review needs a decision","type":"approval","message":"Review the findings before continuing.","details":"review.json","outcomes":{"approved":"publish","changes":"revise","stop":null}},
+    {"id":"revise","name":"Fix review findings","type":"agent","agent":"revise","instructions":"Address the review findings and any human feedback. Commit the changes and return them for independent review.","next":"review"},
+    {"id":"publish","name":"Create pull request","type":"command","run":"set -e\npublish.sh\nif [ \"$DARKM_PROVIDER\" = github ]; then\n  gh pr view \"$DARKM_BRANCH\" --json url,number,headRefOid > \"$DARKM_DIR/ship.json\"\nfi","next":"approve-pr"},
+    {"id":"approve-pr","name":"Review pull request","type":"approval","message":"Review the pull request and decide whether the job is complete.","outcomes":{"approved":null,"changes":"revise","stop":null}}
+  ]
+}

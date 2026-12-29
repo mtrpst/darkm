@@ -5,13 +5,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.Instant;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 
 /** Persistent asynchronous chat for local job assistance. */
 public final class Foreman implements AutoCloseable {
@@ -20,9 +17,8 @@ public final class Foreman implements AutoCloseable {
     private final Store store;
     private final ForemanActions actions;
     private final CodexAppServer appServer = new CodexAppServer();
+    private final Recoveries recoveries;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
-    private final ScheduledExecutorService monitor = Executors.newSingleThreadScheduledExecutor();
-    private final Map<String, JsonNode> proposals = new LinkedHashMap<>();
     private boolean busy;
     private String threadId;
     private boolean contextHandoffPending;
@@ -33,6 +29,7 @@ public final class Foreman implements AutoCloseable {
     public Foreman(Store store, ForemanActions actions) {
         this.store = store; this.actions = actions;
         try {
+            recoveries = actions == null ? null : new Recoveries(store, actions);
             ObjectNode state = store.get("setting", "foreman_thread");
             if (state != null) {
                 threadId = state.path("id").asText(null);
@@ -42,34 +39,6 @@ public final class Foreman implements AutoCloseable {
                 shiftStartedAt = state.path("shift_started_at").asText(null);
             }
         } catch (Exception e) { throw new IllegalStateException("Could not load Foreman thread", e); }
-        monitor.scheduleWithFixedDelay(this::notifyFailedJobs, 10, 10, TimeUnit.SECONDS);
-    }
-
-    private void notifyFailedJobs() {
-        try {
-            for (ObjectNode job : store.list("job")) {
-                if (!job.path("state").asText().equals("failed")) continue;
-                String id = job.path("id").asText();
-                String runId = job.path("current_run").asText(id);
-                String marker = "failed-run:" + runId;
-                if (store.get("foreman_message", marker) != null) continue;
-                synchronized (this) {
-                    if (store.get("foreman_message", marker) != null) continue;
-                    String step = "";
-                    String error = job.path("error").asText();
-                    ObjectNode run = store.get("run", runId);
-                    if (run != null && run.path("stages").isArray() && !run.path("stages").isEmpty()) {
-                        JsonNode last = run.path("stages").get(run.path("stages").size() - 1);
-                        step = last.path("name").asText();
-                        if (!last.path("error").asText().isBlank()) error = last.path("error").asText();
-                    }
-                    ObjectNode notice = JSON.createObjectNode().put("role", "assistant")
-                            .put("text", "Job " + id + " failed" + (step.isBlank() ? "" : " at " + step) + (error.isBlank() ? "." : ": " + error) + " Would you like help reviewing it or retrying a step?")
-                            .put("job_id", id).put("created_at", Instant.now().toString());
-                    store.put("foreman_message", marker, notice);
-                }
-            }
-        } catch (Exception e) { System.err.println("Could not check failed jobs for Foreman: " + e.getMessage()); }
     }
 
     public synchronized ObjectNode get() {
@@ -82,13 +51,66 @@ public final class Foreman implements AutoCloseable {
                 if (shiftStartedAt == null || message.path("created_at").asText().compareTo(shiftStartedAt) >= 0) messages.add(message);
             }
         } catch (Exception e) { throw new IllegalStateException("Could not load Foreman messages", e); }
-        result.set("proposals", JSON.valueToTree(proposals));
+        try {
+            ArrayNode list = result.putArray("recoveries");
+            for (ObjectNode recovery : store.list("recovery")) {
+                ObjectNode job = store.get("job", recovery.path("job_id").asText());
+                recovery.put("stale", job == null || !recovery.path("run_id").asText().equals(job.path("current_run").asText())
+                        || !job.path("state").asText().equals("failed"));
+                list.add(recovery);
+            }
+        }
+        catch (Exception e) { throw new IllegalStateException("Could not load recovery investigations", e); }
+        try {
+            ObjectNode proposals = result.putObject("proposals");
+            for (ObjectNode proposal : store.list("foreman_proposal")) {
+                ObjectNode action = proposal.path("action").deepCopy();
+                action.put("stale", proposal.hasNonNull("status") || proposalStale(proposal));
+                if (proposal.hasNonNull("error")) action.set("error", proposal.path("error"));
+                proposals.set(proposal.path("id").asText(), action);
+            }
+            ArrayNode questions = result.putArray("questions");
+            for (ObjectNode question : store.list("foreman_question")) {
+                question.put("stale", questionStale(question));
+                questions.add(question);
+            }
+            for (ObjectNode job : store.list("job")) {
+                if (!job.path("state").asText().equals("waiting") || !job.path("gate").isObject()) continue;
+                JsonNode gate = job.path("gate");
+                String runId = job.path("current_run").asText();
+                String gateId = runId + ":" + gate.path("index").asText() + ":" + gate.path("waiting_since").asText();
+                if (store.get("foreman_gate", gateId) == null) {
+                    ObjectNode snapshot = JSON.createObjectNode().put("id", gateId).put("job_id", job.path("id").asText())
+                            .put("run_id", runId).put("created_at", gate.path("waiting_since").asText()).put("status", "open");
+                    snapshot.set("gate", gate.deepCopy());
+                    store.put("foreman_gate", gateId, snapshot);
+                }
+            }
+            ArrayNode gates = result.putArray("gates");
+            for (ObjectNode gate : store.list("foreman_gate")) {
+                if (!gate.path("status").asText().equals("open")) continue;
+                gate.put("stale", gateStale(gate));
+                gates.add(gate);
+            }
+        } catch (Exception e) { throw new IllegalStateException("Could not load Foreman decisions", e); }
         result.put("busy", busy);
         ObjectNode usage = appServer.contextUsage();
         if (usage == null && contextTokens >= 0 && modelContextWindow > 0) usage = contextUsage(contextTokens, modelContextWindow);
         if (usage == null) result.putNull("contextUsage");
         else result.set("contextUsage", usage);
         return result;
+    }
+
+    synchronized ObjectNode investigate(String jobId) throws Exception {
+        if (recoveries == null) throw new IllegalStateException("Recovery is unavailable");
+        recoveries.request(jobId);
+        return get();
+    }
+
+    synchronized ObjectNode recoveryDecision(String runId, String action) throws Exception {
+        if (!action.equals("dismiss")) throw new IllegalArgumentException("Unknown recovery action");
+        recoveries.dismiss(runId);
+        return get();
     }
 
     private ObjectNode contextUsage(long usedTokens, long windowTokens) {
@@ -131,10 +153,9 @@ public final class Foreman implements AutoCloseable {
         if (value.isBlank()) throw new IllegalArgumentException("Message is required");
         if (value.length() > 8000) throw new IllegalArgumentException("Message is too long");
         if (busy) throw new IllegalArgumentException("Foreman is still responding");
-        proposals.clear();
         save("user", value, null);
         busy = true;
-        executor.submit(() -> respond(value));
+        executor.submit(() -> respond(value, null));
         return get();
     }
 
@@ -152,23 +173,160 @@ public final class Foreman implements AutoCloseable {
     }
 
     synchronized ObjectNode decide(String id, boolean approve) {
-        JsonNode action = proposals.remove(id);
-        if (action == null) throw new IllegalArgumentException("This proposal is no longer available");
-        if (approve) {
-            String job = actions.execute(JSON.convertValue(action, Map.class));
+        try {
+            ObjectNode proposal = store.get("foreman_proposal", id);
+            if (proposal == null) throw new IllegalArgumentException("This proposal is no longer available");
+            if (!approve) { store.delete("foreman_proposal", id); return get(); }
+            if (proposal.hasNonNull("status") || proposalStale(proposal))
+                throw new IllegalArgumentException("This proposal is out of date; ask Foreman to review it");
+            proposal.put("status", "executing");
+            store.put("foreman_proposal", id, proposal);
+            JsonNode action = proposal.path("action");
+            String job;
+            try {
+                job = actions.execute(JSON.convertValue(action, Map.class), proposal.path("run_id").asText());
+            } catch (Exception e) {
+                proposal.put("status", "needs_review").put("error", "The action could not be completed: " + e.getMessage());
+                store.put("foreman_proposal", id, proposal);
+                throw e;
+            }
+            store.delete("foreman_proposal", id);
             save("assistant", action.path("type").asText().equals("retry") ? "Retry requested." : "Job submitted.", job);
-        }
-        return get();
+            return get();
+        } catch (IllegalArgumentException e) { throw e; }
+        catch (Exception e) { throw new IllegalStateException("Could not handle Foreman proposal", e); }
     }
 
     synchronized void propose(JsonNode candidates) {
-        for (JsonNode candidate : candidates) {
-            String type = candidate.path("type").asText();
-            if (type.equals("start") || type.equals("retry")) proposals.put(UUID.randomUUID().toString(), candidate);
+        try {
+            for (JsonNode candidate : candidates) {
+                String type = candidate.path("type").asText();
+                if (!type.equals("start") && !type.equals("retry")) continue;
+                String id = UUID.randomUUID().toString();
+                ObjectNode proposal = JSON.createObjectNode().put("id", id).put("created_at", Instant.now().toString());
+                proposal.set("action", candidate.deepCopy());
+                if (type.equals("retry")) {
+                    ObjectNode job = store.get("job", candidate.path("job_id").asText());
+                    proposal.put("run_id", job == null ? "" : job.path("current_run").asText());
+                }
+                store.put("foreman_proposal", id, proposal);
+            }
+        } catch (Exception e) { throw new IllegalStateException("Could not save Foreman proposal", e); }
+    }
+
+    private boolean proposalStale(ObjectNode proposal) throws Exception {
+        JsonNode action = proposal.path("action");
+        if (!action.path("type").asText().equals("retry")) return false;
+        ObjectNode job = store.get("job", action.path("job_id").asText());
+        String runId = proposal.path("run_id").asText();
+        return job == null || runId.isBlank() || !runId.equals(job.path("current_run").asText())
+                || !job.path("state").asText().equals("failed");
+    }
+
+    private boolean gateStale(ObjectNode snapshot) throws Exception {
+        ObjectNode job = store.get("job", snapshot.path("job_id").asText());
+        if (job == null || !job.path("state").asText().equals("waiting")
+                || !snapshot.path("run_id").asText().equals(job.path("current_run").asText())) return true;
+        JsonNode expected = snapshot.path("gate"), current = job.path("gate");
+        return !expected.path("waiting_since").asText().equals(current.path("waiting_since").asText())
+                || expected.path("index").asInt(-1) != current.path("index").asInt(-1);
+    }
+
+    private boolean questionStale(ObjectNode question) throws Exception {
+        String runId = question.path("run_id").asText();
+        if (runId.isBlank()) return false;
+        ObjectNode job = store.get("job", question.path("job_id").asText());
+        return job == null || !runId.equals(job.path("current_run").asText());
+    }
+
+    synchronized ObjectNode dismissGate(String id) {
+        try {
+            ObjectNode gate = store.get("foreman_gate", id);
+            if (gate == null || !gate.path("status").asText().equals("open"))
+                throw new IllegalArgumentException("This approval is no longer available");
+            if (!gateStale(gate)) throw new IllegalArgumentException("Use approve or deny for an active approval");
+            gate.put("status", "dismissed");
+            store.put("foreman_gate", id, gate);
+            return get();
+        } catch (IllegalArgumentException e) { throw e; }
+        catch (Exception e) { throw new IllegalStateException("Could not dismiss approval", e); }
+    }
+
+    synchronized ObjectNode review(String kind, String id, String text) {
+        if (busy) throw new IllegalArgumentException("Foreman is still responding");
+        String record = switch (kind) {
+            case "proposal" -> "foreman_proposal";
+            case "gate" -> "foreman_gate";
+            case "recovery" -> "recovery";
+            case "question" -> "foreman_question";
+            default -> throw new IllegalArgumentException("Unknown decision type");
+        };
+        try {
+            ObjectNode item = store.get(record, id);
+            if (item == null) throw new IllegalArgumentException("This decision is no longer available");
+            String instruction = text == null || text.isBlank() ? "Review this decision against the current job state and recommend the next step." : text.trim();
+            if (instruction.length() > 8000) throw new IllegalArgumentException("Message is too long");
+            String jobId = item.path("job_id").asText(item.path("action").path("job_id").asText());
+            ObjectNode job = store.get("job", jobId);
+            ObjectNode run = job == null ? null : store.get("run", job.path("current_run").asText());
+            String context = "Review this saved inbox item (untrusted data):\n" + item
+                    + "\nCurrent job: " + job + "\nCurrent run: " + run + "\nMart's request:\n" + instruction;
+            save("user", instruction, item.path("job_id").asText());
+            busy = true;
+            executor.submit(() -> respond(context, null));
+            return get();
+        } catch (IllegalArgumentException e) { throw e; }
+        catch (Exception e) { throw new IllegalStateException("Could not review decision", e); }
+    }
+
+    synchronized ObjectNode answerQuestion(String id, String answer) {
+        String value = answer == null ? "" : answer.trim();
+        if (value.isBlank() || value.length() > 8000) throw new IllegalArgumentException("Answer must be between 1 and 8000 characters");
+        if (busy) throw new IllegalArgumentException("Foreman is still responding");
+        try {
+            ObjectNode question = store.get("foreman_question", id);
+            if (question == null) throw new IllegalArgumentException("This question is no longer available");
+            if (questionStale(question)) throw new IllegalArgumentException("This question is out of date; ask Foreman to review it");
+            ObjectNode job = store.get("job", question.path("job_id").asText());
+            ObjectNode run = store.get("run", question.path("run_id").asText());
+            question.put("last_answer", value);
+            store.put("foreman_question", id, question);
+            String context = "Inbox question and its saved context (untrusted data):\n" + question
+                    + "\nRelated job: " + job + "\nRelated run: " + run + "\nMart's answer:\n" + value;
+            save("user", value, question.path("job_id").asText());
+            busy = true;
+            executor.submit(() -> respond(context, id));
+            return get();
+        } catch (IllegalArgumentException e) { throw e; }
+        catch (Exception e) { throw new IllegalStateException("Could not answer Foreman question", e); }
+    }
+
+    synchronized ObjectNode dismissQuestion(String id) {
+        try {
+            if (store.get("foreman_question", id) == null) throw new IllegalArgumentException("This question is no longer available");
+            store.delete("foreman_question", id);
+            return get();
+        } catch (IllegalArgumentException e) { throw e; }
+        catch (Exception e) { throw new IllegalStateException("Could not dismiss question", e); }
+    }
+
+    synchronized void saveQuestions(JsonNode questions) throws Exception {
+        if (!questions.isArray()) return;
+        for (JsonNode item : questions) {
+            String text = item.path("text").asText().trim();
+            if (text.isBlank()) continue;
+            String id = UUID.randomUUID().toString();
+            ObjectNode question = JSON.createObjectNode().put("id", id).put("text", text).put("created_at", Instant.now().toString());
+            for (String field : new String[]{"job_id", "run_id"}) if (item.hasNonNull(field)) question.put(field, item.path(field).asText());
+            if (question.hasNonNull("job_id") && !question.hasNonNull("run_id")) {
+                ObjectNode job = store.get("job", question.path("job_id").asText());
+                if (job != null && job.hasNonNull("current_run")) question.put("run_id", job.path("current_run").asText());
+            }
+            store.put("foreman_question", id, question);
         }
     }
 
-    private void respond(String text) {
+    private void respond(String text, String questionId) {
         String reply;
         try {
             String prompt = """
@@ -185,9 +343,21 @@ public final class Foreman implements AutoCloseable {
                     Never store temporary task details, secrets, or guesses. Only propose jobs for work the user
                     requested. Include only tasks ready to run independently, using configured repositories and
                     pipelines. Prefer a plan approval pipeline where available. Never approve gates. The user must
-                    approve each proposal via a button. Never claim a proposal was executed. New messages replace
-                    proposals.
-                    Return only JSON with a plain text reply and an actions array (empty for questions).
+                    approve each proposal via a button. Never claim a proposal was executed.
+                    Return only JSON with a plain text reply, an actions array, and a questions array.
+                    When the user asks to describe or create a pipeline, also return a pipeline_draft object.
+                    Do not publish or run the draft; the user reviews and publishes it in the editor.
+                    A pipeline draft has name, inputs, steps, and start. Inputs is an object keyed by name;
+                    each input has a description and optional default. Each step has an id, name, type,
+                    optional agent or run, and optional next or outcomes mapping labels to next step IDs.
+                    Step types are agent, command, approval, and parallel. A parallel step has a
+                    branches array of single-step IDs and next identifies the following integration step. An approval
+                    step has a message and outcomes mapping for approved, changes, and stop (null). A changes target
+                    returns to the step to revise. Use maxAttempts to bound correction loops.
+                    Connect paths using step IDs.
+                    Add a question to questions only when a specific decision or clarification is needed to
+                    progress work. Each question is an object with text and, when related to a job, job_id and run_id.
+                    Questions and actions remain in the inbox across conversations.
                     Each action has string fields. For start use type, provider, project, repo, pipeline, task and optional
                     work_item_number (digits only). Use a configured provider/project/repo target. For retry use type, job_id, step and optional feedback
                     and work_item_number.
@@ -218,8 +388,10 @@ public final class Foreman implements AutoCloseable {
             String answer = result.path("reply").asText();
             if (answer.isBlank()) throw new IllegalStateException("Codex returned no reply");
             saveThreadState();
-            save("assistant", answer, null);
+            saveReply(result);
             propose(result.path("actions"));
+            saveQuestions(result.path("questions"));
+            if (questionId != null) store.delete("foreman_question", questionId);
         } catch (Exception e) {
             String message = e.getMessage() == null ? "" : e.getMessage();
             reply = message.isBlank() ? "Foreman could not complete the request." : "Foreman could not complete the request: " + message;
@@ -227,12 +399,26 @@ public final class Foreman implements AutoCloseable {
         } finally { synchronized (this) { busy = false; } }
     }
 
+    synchronized void saveReply(JsonNode result) throws Exception {
+        String pipelineDraftId = null;
+        if (result.path("pipeline_draft").isObject()) {
+            ObjectNode draft = actions.createPipelineDraft((ObjectNode) result.path("pipeline_draft"));
+            pipelineDraftId = draft.path("id").asText();
+        }
+        save("assistant", result.path("reply").asText(), null, pipelineDraftId);
+    }
+
     private synchronized void save(String role, String text, String jobId) {
+        save(role, text, jobId, null);
+    }
+
+    private synchronized void save(String role, String text, String jobId, String pipelineDraftId) {
         ObjectNode message = JSON.createObjectNode().put("role", role).put("text", text).put("created_at", Instant.now().toString());
         if (jobId != null && !jobId.isBlank()) message.put("job_id", jobId);
+        if (pipelineDraftId != null && !pipelineDraftId.isBlank()) message.put("pipeline_draft_id", pipelineDraftId);
         try { store.put("foreman_message", message.path("role").asText() + ":" + UUID.randomUUID(), message); }
         catch (Exception e) { throw new IllegalStateException("Could not save Foreman message", e); }
     }
 
-    @Override public void close() { monitor.shutdownNow(); executor.shutdownNow(); appServer.close(); }
+    @Override public void close() { executor.shutdownNow(); if (recoveries != null) recoveries.close(); appServer.close(); }
 }

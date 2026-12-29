@@ -8,7 +8,9 @@ step after this one decides whether it merges, so do not merge here.
 The step has already pushed the branch, and it ends before this agent when
 there is nothing to push, so never push here.
 
-1. Open one pull request for the branch. For GitHub, use `gh pr create`. When
+1. Open one pull request for the branch. For GitHub, check for an existing open
+   pull request with `gh pr view` first. Use `gh pr edit` to update an existing
+   pull request, or `gh pr create` if there is none. When
    `$DARKM_BASE_BRANCH` is set and non-empty, pass
    `--base "$DARKM_BASE_BRANCH"`; otherwise omit it to use the repository's
    default branch. For Azure DevOps, write the body to

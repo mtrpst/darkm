@@ -21,6 +21,10 @@ public final class CodexAppServer implements AutoCloseable {
     private String memoryEnabledThreadId;
     private volatile long contextTokens = -1;
     private volatile long modelContextWindow = -1;
+    private final boolean allowAzureReads;
+
+    public CodexAppServer() { this(true); }
+    CodexAppServer(boolean allowAzureReads) { this.allowAzureReads = allowAzureReads; }
 
     public String open(String resumeThreadId) throws Exception {
         if (process != null && process.isAlive() && resumeThreadId != null && resumeThreadId.equals(threadId)) {
@@ -34,7 +38,7 @@ public final class CodexAppServer implements AutoCloseable {
         ObjectNode overrides = params.putObject("config").putObject("mcp_servers");
         servers.fieldNames().forEachRemaining(name -> {
             ObjectNode server = overrides.putObject(name);
-            if (name.equals("AzureDevOps")) {
+            if (allowAzureReads && name.equals("AzureDevOps")) {
                 server.putArray("enabled_tools").add("core_list_projects").add("wit_work_item").add("wit_query")
                         .add("search_workitem").add("search_code").add("repo_repository").add("repo_file")
                         .add("repo_branch").add("repo_search_commits").add("repo_pull_request").add("repo_pull_request_thread");
@@ -56,6 +60,7 @@ public final class CodexAppServer implements AutoCloseable {
     }
 
     private void enableThreadMemory() throws Exception {
+        if (!allowAzureReads) return;
         if (threadId.equals(memoryEnabledThreadId)) return;
         request("thread/memoryMode/set", JSON.createObjectNode().put("threadId", threadId).put("mode", "enabled"));
         memoryEnabledThreadId = threadId;
@@ -66,6 +71,7 @@ public final class CodexAppServer implements AutoCloseable {
         long id = ++nextId;
         ObjectNode params = JSON.createObjectNode().put("threadId", threadId).put("model", "gpt-6-luna")
                 .put("effort", "xhigh").put("approvalPolicy", "never");
+        if (!allowAzureReads) params.putObject("sandboxPolicy").put("type", "readOnly").put("networkAccess", false);
         params.putArray("input").addObject().put("type", "text").put("text", prompt);
         send(id, "turn/start", params);
         StringBuilder answer = new StringBuilder();
@@ -107,7 +113,8 @@ public final class CodexAppServer implements AutoCloseable {
         if (process != null && process.isAlive()) return;
         memoryEnabledThreadId = null;
         process = new ProcessBuilder("codex", "app-server", "--stdio", "-c", "features.plugins=false", "-c", "agents.enabled=false", "-c", "features.apps=false",
-                "-c", "features.memories=true", "-c", "memories.generate_memories=true", "-c", "memories.use_memories=true", "-c", "memories.disable_on_external_context=false")
+                "-c", "features.memories=" + allowAzureReads, "-c", "memories.generate_memories=" + allowAzureReads,
+                "-c", "memories.use_memories=" + allowAzureReads, "-c", "memories.disable_on_external_context=false")
                 .redirectError(ProcessBuilder.Redirect.DISCARD).start();
         reader = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
         writer = new BufferedWriter(new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8));

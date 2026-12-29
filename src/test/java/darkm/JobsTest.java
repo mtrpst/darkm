@@ -36,8 +36,16 @@ class JobsTest {
             assertEquals("github", store.get("job", id).path("provider").asText());
             assertEquals(id, jobs.start(request).path("id").asText());
             waitForState(store, id, "waiting");
-            jobs.handle("POST", "/api/v1/tickets/" + id + "/approve", Map.of(), json.createObjectNode());
+            ObjectNode waiting = store.get("job", id);
+            ObjectNode expected = json.createObjectNode().put("expected_run", waiting.path("current_run").asText())
+                    .put("expected_gate_waiting_since", waiting.path("gate").path("waiting_since").asText())
+                    .put("expected_gate_index", waiting.path("gate").path("index").asInt());
+            ObjectNode stale = expected.deepCopy().put("expected_run", "old-run");
+            assertThrows(IllegalArgumentException.class, () -> jobs.handle("POST", "/api/v1/tickets/" + id + "/approve", Map.of(), stale));
+            assertEquals("waiting", store.get("job", id).path("state").asText());
+            jobs.handle("POST", "/api/v1/tickets/" + id + "/approve", Map.of(), expected);
             waitForState(store, id, "done");
+            assertEquals("resolved", store.list("foreman_gate").getFirst().path("status").asText());
             assertEquals(2, store.list("run").size());
         }
     }

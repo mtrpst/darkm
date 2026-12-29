@@ -569,6 +569,9 @@ export function formatCountdown(value, now = Date.now()) {
 // scrollable <pre> block, wait/timeout timing, and Approve/Deny controls.
 function GatePanel({ ticket, canRun, onDone, onSignedOut }) {
   const gate = ticket.gate || {};
+  const graph = ticket.graph_state;
+  const graphApproval = Boolean(graph && gate.reason === "approval");
+  const graphRetry = Boolean(graph && gate.reason !== "approval");
   const now = useNow(Boolean(gate.waiting_since || gate.timeout_at));
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState("");
@@ -579,7 +582,13 @@ function GatePanel({ ticket, canRun, onDone, onSignedOut }) {
     setError("");
     try {
       const trimmed = reason.trim();
-      const options = trimmed ? { method: "POST", body: { reason: trimmed } } : { method: "POST" };
+      const body = graph && action !== "retry-step" ? {
+        expected_run: ticket.current_run,
+        expected_gate_waiting_since: gate.waiting_since,
+        expected_gate_index: gate.index,
+        ...(action === "request-changes" ? { feedback: trimmed } : {}),
+      } : trimmed ? { reason: trimmed } : undefined;
+      const options = body ? { method: "POST", body } : { method: "POST" };
       await api(`/api/v1/tickets/${encodeURIComponent(ticket.id)}/${action}`, options);
       setReason("");
       await onDone?.();
@@ -608,25 +617,30 @@ function GatePanel({ ticket, canRun, onDone, onSignedOut }) {
     </div>
     {gate.message && <p className="prose gate-panel-message">{gate.message}</p>}
     {gate.details && <pre className="gate-details">{gate.details}</pre>}
+    {graphRetry && graph.errors && Object.keys(graph.errors).length > 0 && <pre className="gate-details">{JSON.stringify(graph.errors, null, 2)}</pre>}
+    {graphRetry && graph.attempts && Object.keys(graph.attempts).length > 0 && <p>Attempts: {Object.entries(graph.attempts).map(([name, count]) => `${name}: ${count}`).join(", ")}</p>}
     {canRun && <div className="gate-panel-controls">
-      <input
+      {!graphRetry && <input
         type="text"
         className="field-control gate-reason-input"
         value={reason}
         onChange={event => setReason(event.target.value)}
-        placeholder="Optional reason"
-        aria-label="Reason"
+        placeholder={graphApproval ? "Feedback for requested changes" : "Optional reason"}
+        aria-label={graphApproval ? "Feedback" : "Reason"}
         disabled={Boolean(busy)}
-      />
+      />}
       <div className="gate-panel-buttons">
+        {graphRetry ? <Button type="button" size="sm" onClick={() => decide("retry-step")} disabled={Boolean(busy)}>{busy === "retry-step" ? "Retrying" : "Retry step"}</Button> : <>
         <Button type="button" variant="default" size="sm" onClick={() => decide("approve")} disabled={Boolean(busy)} aria-busy={busy === "approve" || undefined}>
           {busy === "approve" ? <LoaderCircle className="size-3.5 state-working" aria-hidden="true" /> : <Check className="size-3.5" aria-hidden="true" />}
           {busy === "approve" ? "Approving" : "Approve"}
         </Button>
+        {graphApproval && <Button type="button" variant="outline" size="sm" onClick={() => decide("request-changes")} disabled={Boolean(busy) || !reason.trim()}>{busy === "request-changes" ? "Requesting" : "Request changes"}</Button>}
         <Button type="button" variant="destructive" size="sm" onClick={() => decide("deny")} disabled={Boolean(busy)} aria-busy={busy === "deny" || undefined}>
           {busy === "deny" ? <LoaderCircle className="size-3.5 state-working" aria-hidden="true" /> : <X className="size-3.5" aria-hidden="true" />}
           {busy === "deny" ? "Denying" : "Deny"}
         </Button>
+        </>}
       </div>
     </div>}
     {error && <p className="form-error" role="alert">{error}</p>}
@@ -749,6 +763,23 @@ function CopyJobID({ jobID }) {
   </div>;
 }
 
+function InvestigateFailure({ jobID, onSignedOut }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function investigate() {
+    setBusy(true); setError("");
+    try {
+      await api("/api/foreman/recoveries", { method: "POST", body: { job_id: jobID } });
+      window.location.hash = "#/foreman";
+    } catch (e) {
+      if (e instanceof SignedOutError) onSignedOut?.();
+      else setError(e.message);
+      setBusy(false);
+    }
+  }
+  return <span><Button variant="outline" disabled={busy} onClick={investigate}>{busy ? "Starting investigation…" : "Ask Foreman to investigate"}</Button>{error && <span role="alert">{error}</span>}</span>;
+}
+
 export function JobView({ detail, role = "admin", error = "", onRetry, retrying = false, onChange, onSignedOut }) {
   const canRun = role !== "viewer";
   const isAdmin = role === "admin";
@@ -798,6 +829,7 @@ export function JobView({ detail, role = "admin", error = "", onRetry, retrying 
         {canRun && finished && <RunAgain key={ticket.id} ticketID={ticket.id} fromStep={retryStep} implementationStep={detail.retry_implementation_step}
           onDone={onChange} onSignedOut={onSignedOut} />}
         {canRun && state === "failed" && <RetryAsNewJob ticketID={ticket.id} reason={failure} />}
+        {canRun && state === "failed" && <InvestigateFailure jobID={ticket.id} onSignedOut={onSignedOut} />}
         {canRun && canCancel && <CancelJob ticketID={ticket.id} onDone={onChange} onSignedOut={onSignedOut} />}
         {isAdmin && finished && <DeleteJob ticketID={ticket.id} onSignedOut={onSignedOut} />}
       </div>

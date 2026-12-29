@@ -8,6 +8,23 @@ import { createServer } from "vite";
 const now = new Date().toISOString();
 const ticket = { id: "t_1", title: "Fix the toasts", repo: "owner/repo", agent: "default", created_at: now, updated_at: now };
 
+test("graph approval allows feedback and retry pauses show attempts", { timeout: 30000 }, async context => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom", logLevel: "silent" });
+  context.after(() => server.close());
+  const { JobView } = await server.ssrLoadModule("/src/job-page.jsx");
+  const page = (reason, graphState) => renderToStaticMarkup(React.createElement(JobView, { detail: {
+    ticket: { ...ticket, state: "waiting", current_run: "run_1", gate: { reason, index: 1, waiting_since: now }, graph_state: graphState }, runs: [],
+  } }));
+  const approval = page("approval", { status: "waiting" });
+  assert.match(approval, /Request changes/);
+  assert.match(approval, /aria-label="Feedback"/);
+  const failure = page("parallel_failed", { status: "waiting", errors: { backend: "Compile failed" }, attempts: { backend: 2 } });
+  assert.match(failure, /Retry step/);
+  assert.match(failure, /Compile failed/);
+  assert.match(failure, /backend: 2/);
+  assert.doesNotMatch(failure, /Request changes/);
+});
+
 test("a failed job says why at the top, and a result's links can be clicked", { timeout: 30000 }, async context => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom", logLevel: "silent" });
   context.after(() => server.close());
@@ -23,6 +40,7 @@ test("a failed job says why at the top, and a result's links can be clicked", { 
   assert.ok(panel, failed);
   assert.match(panel[1], /could not get a GitHub token from the GitHub App: not installed\.</);
   assert.ok(failed.indexOf("job-failure") < failed.indexOf("Attempt 1"), "the reason comes before the attempts");
+  assert.match(failed, /Ask Foreman to investigate/);
   assert.doesNotMatch(failed, /class="pipeline"/, "a run with no steps draws no empty pipeline");
 
   const reported = page({
@@ -44,6 +62,7 @@ test("a failed job says why at the top, and a result's links can be clicked", { 
   });
   assert.match(done, /Merged: <a href="https:\/\/github.com\/owner\/repo\/pull\/642" target="_blank" rel="noreferrer">https:\/\/github.com\/owner\/repo\/pull\/642<\/a>/);
   assert.doesNotMatch(done, /job-failure/, "a job that passed shows no failure");
+  assert.doesNotMatch(done, /Ask Foreman to investigate/);
 });
 
 test("a run that failed before any step started says no steps ran", { timeout: 30000 }, async context => {
