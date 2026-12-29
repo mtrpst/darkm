@@ -36,8 +36,11 @@ public final class Main {
             port = Integer.parseInt(listen.substring(colon + 1));
         }
         Store store = new Store(state.resolve("darkm.db"));
+        PipelineLibrary pipelines = new PipelineLibrary(store, name -> config.factory().agent(name) != null);
+        pipelines.seedExample();
         Jobs jobs = new Jobs(store, config, state);
         Foreman foreman = new Foreman(store, new ForemanActions(jobs));
+        Briefing briefing = new Briefing(store);
         Automations automations = new Automations(store, config.factory(), jobs::start);
         ConfigEndpoints settings = new ConfigEndpoints(config, store);
         Statistics statistics = new Statistics(store);
@@ -47,11 +50,27 @@ public final class Main {
                 return WebServer.Response.ok(foreman.shiftChange());
             if (method.equals("POST") && path.equals("/api/foreman/decision"))
                 return WebServer.Response.ok(foreman.decide(body.path("id").asText(), body.path("approve").isBoolean() && body.path("approve").asBoolean()));
+            if (method.equals("POST") && path.equals("/api/foreman/questions/answer"))
+                return WebServer.Response.ok(foreman.answerQuestion(body.path("id").asText(), body.path("answer").asText()));
+            if (method.equals("POST") && path.equals("/api/foreman/questions/dismiss"))
+                return WebServer.Response.ok(foreman.dismissQuestion(body.path("id").asText()));
+            if (method.equals("POST") && path.equals("/api/foreman/review"))
+                return WebServer.Response.ok(foreman.review(body.path("kind").asText(), body.path("id").asText(), body.path("text").asText()));
+            if (method.equals("POST") && path.equals("/api/foreman/gates/dismiss"))
+                return WebServer.Response.ok(foreman.dismissGate(body.path("id").asText()));
+            if (method.equals("POST") && path.equals("/api/foreman/recoveries"))
+                return WebServer.Response.ok(foreman.investigate(body.path("job_id").asText()));
+            if (method.equals("POST") && path.equals("/api/foreman/recoveries/decision"))
+                return WebServer.Response.ok(foreman.recoveryDecision(body.path("run_id").asText(), body.path("action").asText()));
             if (path.equals("/api/foreman")) {
                 if (method.equals("GET")) return WebServer.Response.ok(foreman.get());
                 if (method.equals("POST")) return WebServer.Response.ok(foreman.post(body.path("text").asText()));
             }
-            WebServer.Response response = jobs.handle(method, path, query, body);
+            WebServer.Response response = pipelines.handle(method, path, body);
+            if (response != null) return response;
+            response = briefing.handle(method, path, query);
+            if (response != null) return response;
+            response = jobs.handle(method, path, query, body);
             if (response != null) return response;
             response = automations.handle(method, path, body);
             if (response != null) return response;

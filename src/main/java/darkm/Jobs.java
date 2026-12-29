@@ -10,6 +10,8 @@ import darkm.azure.AzureDevOps;
 import darkm.azure.AzureDevOpsTargets;
 import darkm.web.WebServer;
 import darkm.worker.LocalWorkers;
+import darkm.worker.PipelineGraph;
+import darkm.worker.GraphWorkers;
 import darkm.worker.PullRequests;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -27,23 +29,26 @@ import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.Semaphore;
 
 /** Stores jobs and connects them to local workers. */
-public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
+public final class Jobs implements LocalWorkers.Listener, GraphWorkers.Listener, AutoCloseable {
     private static final ObjectMapper JSON = new ObjectMapper();
     private final Store store;
     private final DarkMConfig config;
     private final AzureDevOpsTargets azureTargets;
     private final Path stateDirectory;
     private final LocalWorkers workers;
+    private final GraphWorkers graphWorkers;
     private final ScheduledExecutorService pullRequestChecks = Executors.newSingleThreadScheduledExecutor();
 
     Store store() { return store; }
     DarkMConfig config() { return config; }
+    Path recoveryDirectory(ObjectNode job) { return jobDirectory(job); }
     public String azureOrganization() throws Exception { return azureTargets.organization(); }
     public List<AzureDevOpsTargets.Target> azureTargets() throws Exception { return azureTargets.targets(); }
     private boolean autoMerge(ObjectNode job) {
-        return !job.path("foreman_no_auto_merge").asBoolean(false)
+        return !job.has("pipeline_snapshot") && !job.path("foreman_no_auto_merge").asBoolean(false)
                 && !job.path("source").asText().equals("foreman")
                 && config.config().path("github").path("auto_merge").asBoolean(true);
     }
@@ -53,7 +58,9 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
         this.config = config;
         this.azureTargets = new AzureDevOpsTargets(config, store);
         this.stateDirectory = stateDirectory;
-        this.workers = config.workerCount() > 0 ? new LocalWorkers(config.workerCount(), this) : null;
+        Semaphore slots = new Semaphore(Math.max(0, config.workerCount()));
+        this.workers = config.workerCount() > 0 ? new LocalWorkers(config.workerCount(), this, slots) : null;
+        this.graphWorkers = config.workerCount() > 0 ? new GraphWorkers(config.workerCount(), this, slots) : null;
         for (ObjectNode job : store.list("job")) {
             if (!job.path("state").asText().equals("working")) continue;
             ObjectNode run = store.get("run", job.path("current_run").asText());
@@ -63,6 +70,21 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
                     store.delete("run", run.path("id").asText());
                     queue(job, startIndex);
                 }
+                continue;
+            }
+            if (job.has("pipeline_snapshot") && run != null) {
+                ObjectNode graphState = (ObjectNode) job.path("graph_state");
+                if (graphState.path("status").asText().equals("completed")) {
+                    finished(run.path("id").asText(), "completed", "");
+                    continue;
+                }
+                new PipelineGraph(pipelineFor(job)).interrupt(graphState);
+                if (!graphState.path("status").asText().equals("waiting"))
+                    graphState.put("status", "waiting").put("reason", "interrupted");
+                graphState.put("message", "DarkM stopped during this job. Retry the interrupted work to continue.");
+                run.put("started_at", now());
+                store.put("run", run.path("id").asText(), run);
+                stateChanged(run.path("id").asText(), graphState);
                 continue;
             }
             job.put("state", "failed").put("error", "The application stopped while this job was active. Run it again to continue.").put("updated_at", now());
@@ -77,7 +99,11 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
             String key = request.path("key").asText();
             for (ObjectNode existing : store.list("job")) if (!key.isBlank() && key.equals(existing.path("key").asText())) return existing;
             String pipelineName = request.path("pipeline").asText(config.config().path("server").path("default_pipeline").asText("default"));
-            ObjectNode pipeline = config.factory().pipeline(pipelineName);
+            ObjectNode managed = store.get("pipeline_draft", pipelineName);
+            JsonNode published = managed == null || managed.path("publishedVersion").asInt() == 0 ? null
+                    : managed.path("versions").path(managed.path("publishedVersion").asInt() - 1);
+            ObjectNode pipeline = managed == null ? config.factory().pipeline(pipelineName)
+                    : published == null || !published.path("definition").isObject() ? null : (ObjectNode) published.path("definition");
             if (pipeline == null) throw new IllegalArgumentException("Unknown pipeline: " + pipelineName);
             String harness = request.path("harness").asText(pipeline.path("harness").asText("codex"));
             if (!harness.isBlank() && !harness.equals("codex")) throw new IllegalArgumentException("Only Codex is supported");
@@ -128,6 +154,12 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
             if (!workItem.isEmpty()) job.put("work_item_number", workItem);
             job.put("work_directory", UUID.randomUUID().toString());
             job.put("remaining_timeout_ms", duration(pipeline.path("timeout").asText(config.config().path("server").path("run_timeout").asText("60m"))));
+            if (managed != null) {
+                job.put("pipeline_version", published.path("version").asInt());
+                job.set("pipeline_snapshot", pipeline.deepCopy());
+                job.set("agents_snapshot", JSON.valueToTree(config.factory().agents()));
+                job.set("graph_state", new PipelineGraph(pipeline).initialState());
+            }
             job.set("vars", variables.deepCopy());
             for (String field : List.of("base_branch", "harness", "model")) if (request.hasNonNull(field)) job.set(field, request.get(field));
             job.set("request", request.deepCopy());
@@ -155,9 +187,12 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
             if (!workItemContext.path("description").asText().isBlank()) prompt += "\nDescription:\n" + workItemContext.path("description").asText();
         }
         Files.writeString(control.resolve("prompt.md"), prompt);
-        copyDirectory(config.factoryDirectory().resolve("scripts"), control.resolve("scripts"));
-        copyDirectory(config.factoryDirectory().resolve("prompts"), control.resolve("prompts"));
-        ObjectNode pipeline = config.factory().pipeline(job.path("pipeline").asText());
+        if (!job.has("pipeline_snapshot") || !job.path("pipeline_files_captured").asBoolean()) {
+            copyDirectory(config.factoryDirectory().resolve("scripts"), control.resolve("scripts"));
+            copyDirectory(config.factoryDirectory().resolve("prompts"), control.resolve("prompts"));
+            if (job.has("pipeline_snapshot")) job.put("pipeline_files_captured", true);
+        }
+        ObjectNode pipeline = pipelineFor(job);
         List<LocalWorkers.Step> steps = new ArrayList<>();
         for (JsonNode step : pipeline.path("steps")) {
             JsonNode gate = step.path("gate");
@@ -167,7 +202,10 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
                     gate.isMissingNode() ? null : gate.path("message").asText("Approval required"), text(gate, "details"), duration(step.path("timeout").asText("")), duration(step.path("idle_timeout").asText("")), model, text(step, "return_to")));
         }
         Map<String, LocalWorkers.Agent> agents = new HashMap<>();
-        config.factory().agents().forEach((name, agent) -> {
+        JsonNode selectedAgents = job.has("agents_snapshot") ? job.path("agents_snapshot") : JSON.valueToTree(config.factory().agents());
+        selectedAgents.properties().forEach(entry -> {
+            String name = entry.getKey();
+            JsonNode agent = entry.getValue();
             String model = job.path("request").path("model").asText("");
             if (model.isBlank()) model = pipeline.path("model").asText("");
             if (model.isBlank()) model = agent.path("model").asText("");
@@ -211,7 +249,27 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
         job.put("current_run", runId).put("state", "working").put("updated_at", now());
         job.remove(List.of("gate", "error"));
         store.put("job", jobId, job);
-        if (workers != null) workers.submit(new LocalWorkers.Run(runId, root.resolve("workspace"), control, steps, agents, environment, startIndex, job.path("remaining_timeout_ms").asLong()));
+        if (job.has("pipeline_snapshot")) {
+            if (graphWorkers != null) graphWorkers.submit(new GraphWorkers.Run(runId, root.resolve("workspace"), control,
+                    pipeline, (ObjectNode) job.path("graph_state"), agents, environment, job.path("remaining_timeout_ms").asLong()));
+        } else if (workers != null) workers.submit(new LocalWorkers.Run(runId, root.resolve("workspace"), control, steps, agents, environment, startIndex, job.path("remaining_timeout_ms").asLong()));
+    }
+
+    private static void checkGate(ObjectNode job, JsonNode body) {
+        if (!body.has("expected_run")) return;
+        JsonNode gate = job.path("gate");
+        if (!job.path("state").asText().equals("waiting")
+                || !job.path("current_run").asText().equals(body.path("expected_run").asText())
+                || !gate.path("waiting_since").asText().equals(body.path("expected_gate_waiting_since").asText())
+                || !gate.path("index").equals(body.path("expected_gate_index")))
+            throw new IllegalArgumentException("This approval is out of date. Ask Foreman to review the current job.");
+    }
+
+    private void resolveGate(ObjectNode job) throws Exception {
+        JsonNode gate = job.path("gate");
+        String id = job.path("current_run").asText() + ":" + gate.path("index").asInt() + ":" + gate.path("waiting_since").asText();
+        ObjectNode item = store.get("foreman_gate", id);
+        if (item != null) { item.put("status", "resolved"); store.put("foreman_gate", id, item); }
     }
 
     public synchronized WebServer.Response handle(String method, String path, Map<String, String> query, JsonNode body) throws Exception {
@@ -262,7 +320,7 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
             result.putArray("entries").addObject().put("kind", "request").put("body", job.path("prompt").asText()).put("created_at", job.path("created_at").asText());
             ArrayNode runs = result.putArray("runs");
             for (ObjectNode run : store.list("run").reversed()) if (parts[0].equals(run.path("job_id").asText())) runs.add(run);
-            ObjectNode pipeline = config.factory().pipeline(job.path("pipeline").asText());
+            ObjectNode pipeline = pipelineFor(job);
             result.set("pipeline", pipeline);
             result.set("steps", pipeline.path("steps"));
             RetrySteps retry = retrySteps(job, pipeline.path("steps"));
@@ -280,6 +338,7 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
             case "cancel" -> {
                 if (!state.equals("working") && !state.equals("waiting")) throw new IllegalArgumentException("Job has already ended");
                 if (workers != null) workers.cancel(job.path("current_run").asText());
+                if (graphWorkers != null) graphWorkers.cancel(job.path("current_run").asText());
                 ObjectNode run = store.get("run", job.path("current_run").asText());
                 if (run != null && run.path("status").asText().equals("queued")) {
                     run.put("status", "cancelled").put("ended_at", now());
@@ -288,19 +347,44 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
                 job.put("state", "cancelled").put("updated_at", now()); store.put("job", parts[0], job);
             }
             case "approve" -> {
+                checkGate(job, body);
                 if (!state.equals("waiting")) throw new IllegalArgumentException("Job is not waiting for approval");
                 if (job.path("remaining_timeout_ms").asLong() <= 0) throw new IllegalArgumentException("The job has no execution time remaining");
                 recordDecision(job, "approved");
-                queue(job, job.path("gate").path("index").asInt() + 1);
+                ObjectNode approval = job.deepCopy();
+                if (job.has("pipeline_snapshot")) {
+                    new PipelineGraph(pipelineFor(job)).decide((ObjectNode) job.path("graph_state"), "approved", "");
+                    queue(job, 0);
+                } else queue(job, job.path("gate").path("index").asInt() + 1);
+                resolveGate(approval);
+            }
+            case "request-changes" -> {
+                checkGate(job, body);
+                if (!state.equals("waiting") || !job.has("pipeline_snapshot")) throw new IllegalArgumentException("Job is not waiting for a pipeline approval");
+                String feedback = body.path("feedback").asText().trim();
+                if (feedback.isBlank()) throw new IllegalArgumentException("Feedback is required");
+                ObjectNode approval = job.deepCopy();
+                new PipelineGraph(pipelineFor(job)).decide((ObjectNode) job.path("graph_state"), "changes", feedback);
+                recordDecision(job, "changes requested");
+                queue(job, 0);
+                resolveGate(approval);
+            }
+            case "retry-step" -> {
+                checkGate(job, body);
+                if (!state.equals("waiting") || !job.has("pipeline_snapshot")) throw new IllegalArgumentException("Job is not waiting for a retry");
+                new PipelineGraph(pipelineFor(job)).retry((ObjectNode) job.path("graph_state"));
+                queue(job, 0);
             }
             case "deny" -> {
+                checkGate(job, body);
                 if (!state.equals("waiting")) throw new IllegalArgumentException("Job is not waiting for approval");
                 recordDecision(job, "denied");
                 job.put("state", "cancelled").put("updated_at", now()); store.put("job", parts[0], job);
+                resolveGate(job);
             }
             case "rerun" -> {
                 if (state.equals("working") || state.equals("waiting")) throw new IllegalArgumentException("Job is already active");
-                JsonNode pipeline = config.factory().pipeline(job.path("pipeline").asText());
+                JsonNode pipeline = pipelineFor(job);
                 String fromStep = body.path("from_step").asText();
                 String suppliedWorkItem = workItemNumber(body);
                 String feedback = body.path("feedback").asText("").trim();
@@ -313,6 +397,10 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
                     job.put("work_directory", UUID.randomUUID().toString());
                     job.remove("followup");
                     job.put("steward_retries", 0);
+                    if (job.has("pipeline_snapshot")) {
+                        job.set("graph_state", new PipelineGraph(pipeline).initialState());
+                        job.remove("pipeline_files_captured");
+                    }
                 } else {
                     JsonNode steps = pipeline.path("steps");
                     RetrySteps retry = retrySteps(job, steps);
@@ -375,6 +463,84 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
         }
     }
 
+    @Override public synchronized void stateChanged(String id, ObjectNode graphState) {
+        try {
+            ObjectNode run = store.get("run", id);
+            if (run == null) return;
+            ObjectNode job = store.get("job", run.path("job_id").asText());
+            if (job == null || !id.equals(job.path("current_run").asText()) || job.path("state").asText().equals("cancelled")) return;
+            JsonNode previousProgress = job.path("graph_state").path("stepProgress");
+            ArrayNode stages = run.withArray("stages");
+            for (var entry : graphState.path("stepProgress").properties()) {
+                String stepId = entry.getKey(), progress = entry.getValue().asText();
+                if (progress.equals(previousProgress.path(stepId).asText())) continue;
+                String name = stepId;
+                for (JsonNode candidate : pipelineFor(job).path("steps")) {
+                    if (stepId.equals(candidate.path("id").asText())) { name = candidate.path("name").asText(stepId); break; }
+                }
+                if (progress.equals("running")) stages.addObject().put("id", stepId).put("name", name).put("state", "running").put("started_at", now());
+                else {
+                    for (int i = stages.size() - 1; i >= 0; i--) {
+                        ObjectNode stage = (ObjectNode) stages.get(i);
+                        if (stage.path("id").asText().equals(stepId) && stage.path("state").asText().equals("running")) {
+                            stage.put("state", progress.equals("completed") ? "succeeded" : progress).put("ended_at", now());
+                            break;
+                        }
+                    }
+                }
+                event(id, JSON.createObjectNode().put("type", "step." + progress).put("time", now()).put("message", "name=" + name));
+            }
+            job.set("graph_state", graphState.deepCopy());
+            String cursor = graphState.path("cursor").asText();
+            if (!cursor.isBlank()) run.put("current_step", cursor);
+            if (!run.has("started_at")) run.put("started_at", now());
+            if (graphState.path("status").asText().equals("waiting")) {
+                long elapsed = Duration.between(Instant.parse(run.path("started_at").asText()), Instant.now()).toMillis();
+                job.put("remaining_timeout_ms", Math.max(0, job.path("remaining_timeout_ms").asLong() - elapsed));
+                run.put("status", "waiting").put("ended_at", now());
+                job.put("state", "waiting");
+                int index = -1;
+                JsonNode steps = pipelineFor(job).path("steps");
+                for (int i = 0; i < steps.size(); i++) if (cursor.equals(steps.get(i).path("id").asText())) { index = i; break; }
+                JsonNode step = index >= 0 ? steps.get(index) : JSON.createObjectNode();
+                ObjectNode gate = job.putObject("gate").put("index", index).put("step", step.path("name").asText(cursor))
+                        .put("reason", graphState.path("reason").asText()).put("waiting_since", now());
+                gate.put("message", graphState.path("reason").asText().equals("approval")
+                        ? step.path("message").asText("Approval required") : graphState.path("message").asText(graphState.path("reason").asText()));
+                String details = graphState.path("message").asText("");
+                String detailsFile = step.path("details").asText();
+                if (!detailsFile.isBlank()) {
+                    Path control = jobDirectory(job).resolve("control").toAbsolutePath().normalize();
+                    Path file = control.resolve(detailsFile).normalize();
+                    if (file.startsWith(control) && Files.isRegularFile(file)) details = Files.readString(file);
+                }
+                Path handoffFile = jobDirectory(job).resolve("control/ship.json");
+                if (Files.isRegularFile(handoffFile)) {
+                    JsonNode handoff = JSON.readTree(handoffFile.toFile());
+                    String url = handoff.path("url").asText();
+                    if (!url.isBlank()) {
+                        job.put("pr_url", url);
+                        details += (details.isBlank() ? "" : "\n\n") + "Pull request: " + url;
+                    }
+                }
+                gate.put("details", details);
+                if (graphState.path("reason").asText().equals("approval")) {
+                    String gateId = id + ":" + index + ":" + gate.path("waiting_since").asText();
+                    ObjectNode item = JSON.createObjectNode().put("id", gateId).put("job_id", job.path("id").asText())
+                            .put("run_id", id).put("created_at", gate.path("waiting_since").asText()).put("status", "open");
+                    item.set("gate", gate.deepCopy());
+                    store.put("foreman_gate", gateId, item);
+                }
+            } else if (!graphState.path("status").asText().equals("completed")) {
+                run.put("status", "running");
+                job.put("state", "working");
+            }
+            job.put("updated_at", now());
+            store.put("run", id, run);
+            store.put("job", job.path("id").asText(), job);
+        } catch (Exception e) { throw new IllegalStateException("Could not save pipeline progress", e); }
+    }
+
     @Override public synchronized void stepStarted(String id, int index, String name) {
         try {
             ObjectNode run = store.get("run", id); run.put("status", "running").put("current_step", name); if (!run.has("started_at")) run.put("started_at", now());
@@ -410,7 +576,7 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
             long elapsed = Duration.between(Instant.parse(run.path("started_at").asText()), Instant.now()).toMillis();
             job.put("remaining_timeout_ms", Math.max(0, job.path("remaining_timeout_ms").asLong() - elapsed));
             ObjectNode gate = job.putObject("gate"); gate.put("index", index).put("message", message).put("details", details).put("waiting_since", now());
-            JsonNode step = config.factory().pipeline(job.path("pipeline").asText()).path("steps").get(index);
+            JsonNode step = pipelineFor(job).path("steps").get(index);
             gate.put("step", step.path("name").asText());
             long timeout = duration(step.path("gate").path("timeout").asText(""));
             if (timeout > 0) gate.put("timeout_at", Instant.now().plusMillis(timeout).toString());
@@ -421,6 +587,11 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
                 return;
             }
             job.put("state", "waiting").put("updated_at", now()); store.put("job", job.path("id").asText(), job);
+            String gateId = id + ":" + index + ":" + gate.path("waiting_since").asText();
+            ObjectNode item = JSON.createObjectNode().put("id", gateId).put("job_id", job.path("id").asText())
+                    .put("run_id", id).put("created_at", gate.path("waiting_since").asText()).put("status", "open");
+            item.set("gate", gate.deepCopy());
+            store.put("foreman_gate", gateId, item);
         } catch (Exception e) { System.err.println("Could not record approval gate: " + e); }
     }
     @Override public synchronized void finished(String id, String status, String message) {
@@ -490,7 +661,7 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
                         current.put("followup", "The pull request needs another pass: " + result.message()
                                 + ". Inspect the failure, merge the target branch if needed, fix the problem, preserve any human changes, and commit the fix on this branch.");
                         current.put("work_directory", UUID.randomUUID().toString());
-                        JsonNode pipeline = config.factory().pipeline(current.path("pipeline").asText());
+                        JsonNode pipeline = pipelineFor(current);
                         current.put("remaining_timeout_ms", duration(pipeline.path("timeout").asText(config.config().path("server").path("run_timeout").asText("60m"))));
                         queue(current, 0);
                         continue;
@@ -549,6 +720,10 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
     private Path jobDirectory(ObjectNode job) {
         return stateDirectory.resolve("jobs").resolve(job.path("id").asText()).resolve(job.path("work_directory").asText());
     }
+    private ObjectNode pipelineFor(ObjectNode job) {
+        if (job.path("pipeline_snapshot").isObject()) return (ObjectNode) job.path("pipeline_snapshot");
+        return config.factory().pipeline(job.path("pipeline").asText());
+    }
     private static String text(JsonNode node, String name) { return node.hasNonNull(name) ? node.path(name).asText() : null; }
     private static long duration(String value) {
         if (value == null || value.isBlank()) return 0;
@@ -575,5 +750,5 @@ public final class Jobs implements LocalWorkers.Listener, AutoCloseable {
             }
         }
     }
-    @Override public void close() { pullRequestChecks.shutdownNow(); if (workers != null) workers.close(); }
+    @Override public void close() { pullRequestChecks.shutdownNow(); if (workers != null) workers.close(); if (graphWorkers != null) graphWorkers.close(); }
 }

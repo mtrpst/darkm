@@ -1085,6 +1085,18 @@ span.retry-as-new { display: inline-flex; }
 .foreman-orbit::before,.foreman-orbit::after,.foreman-orbit span { position: absolute; width: 7px; height: 7px; border: 1px solid #9af4f1; border-radius: 50%; background: var(--foreman-cyan); box-shadow: 0 0 12px rgb(121 220 224 / .85); content: ""; }
 .foreman-orbit::before { top: 18%; left: 28%; }.foreman-orbit::after { top: 56%; right: 12%; }.foreman-orbit span:nth-child(1) { bottom: 17%; left: 38%; }.foreman-orbit span:nth-child(2) { top: 46%; left: -4px; width: 4px; height: 4px; }.foreman-orbit span:nth-child(3) { top: 50%; left: 50%; width: 12px; height: 12px; transform: translate(-50%,-50%); }
 .foreman-layout { display: grid; grid-template-columns: minmax(0,1fr) 310px; align-items: stretch; gap: 14px; }
+.foreman-briefing,.foreman-inbox { margin-bottom: 14px; border: 1px solid var(--border); border-radius: 13px; background: var(--foreman-panel); padding: 18px 20px; }
+.foreman-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.foreman-panel-heading h2 { margin: 4px 0 0; font-size: 17px; }
+.foreman-panel-heading > span,.foreman-briefing p,.foreman-inbox > p { color: var(--muted-foreground); font-size: 12px; }
+.foreman-briefing ul { display: flex; flex-wrap: wrap; gap: 8px 26px; padding-left: 18px; color: var(--muted-foreground); font-size: 13px; }
+.foreman-briefing a { color: var(--foreman-cyan); font-size: 12px; }
+.foreman-briefing-link { border: 0; background: none; padding: 0; color: var(--foreman-cyan); font: inherit; font-size: 12px; cursor: pointer; }
+.foreman-briefing-refresh { border: 1px solid rgb(121 220 224 / .32); border-radius: 7px; background: rgb(121 220 224 / .07); padding: 6px 9px; color: var(--foreman-cyan); font: inherit; font-size: 11px; }
+.foreman-inbox .foreman-proposal { max-width: 100%; }
+.foreman-answer { display: grid; gap: 7px; margin-top: 12px; }
+.foreman-answer label { color: var(--muted-foreground); font-size: 12px; }
+.foreman-answer textarea { min-height: 65px; width: 100%; resize: vertical; border: 1px solid var(--border); border-radius: 7px; background: var(--background); padding: 8px; color: var(--foreground); font: inherit; }
 .foreman-chat,.foreman-floor { min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 13px; background: var(--foreman-panel); box-shadow: var(--specular), 0 10px 28px rgb(0 0 0 / .12); }
 .foreman-chat { display: flex; height: min(68vh, 720px); min-height: 520px; flex-direction: column; }
 .foreman-chat-head { display: flex; min-height: 64px; flex: none; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--border-subtle); background: linear-gradient(90deg, rgb(121 220 224 / .045), transparent 70%); padding: 12px 19px; }
@@ -1134,6 +1146,12 @@ span.retry-as-new { display: inline-flex; }
 .foreman-proposal-actions .foreman-approve { border-color: color-mix(in srgb, var(--warning) 55%, transparent); background: var(--warning); color: #17212a; }
 .foreman-proposal-actions button:hover:not(:disabled) { filter: brightness(1.08); }
 .foreman-proposal-actions button:disabled { opacity: .55; }
+.foreman-recovery-evidence { margin: 10px 0; color: var(--muted-foreground); font-size: 12px; }
+.foreman-recovery-evidence summary { color: var(--foreman-cyan); cursor: pointer; }
+.foreman-recovery-evidence li { white-space: pre-wrap; overflow-wrap: anywhere; }
+.foreman-investigate { margin: 0 0 9px 27px; border: 0; background: none; padding: 2px 0; color: var(--foreman-cyan); font: inherit; font-size: 11px; cursor: pointer; }
+.foreman-investigate:hover:not(:disabled) { text-decoration: underline; }
+.foreman-investigate:disabled { opacity: .55; cursor: default; }
 .foreman-working { display: flex; align-items: center; gap: 8px; color: var(--foreman-cyan); font-size: 12px; }
 .foreman-compose { display: grid; flex: none; grid-template-columns: minmax(0,1fr) 44px; gap: 7px 9px; border-top: 1px solid var(--border-subtle); background: color-mix(in srgb, var(--sidebar) 45%, transparent); padding: 13px 15px 11px; }
 .foreman-compose textarea { width: 100%; min-height: 57px; max-height: 200px; resize: vertical; border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--background) 60%, #001c27); padding: 11px 12px; color: var(--foreground); font: inherit; line-height: 1.5; }

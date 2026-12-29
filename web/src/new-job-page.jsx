@@ -295,7 +295,7 @@ export function NewJobPage({ role = "admin", retryID = "", onSignedOut }) {
       <div>
         <label className="field-label" htmlFor="new-job-pipeline">Pipeline</label>
         <Select id="new-job-pipeline" value={pipeline} onChange={changePipeline} disabled={pending} aria-describedby="new-job-pipeline-about">
-          {options.pipelines.map(item => <option key={item.name} value={item.name}>{item.name}</option>)}
+          {options.pipelines.map(item => <option key={item.name} value={item.name}>{item.display_name || item.name}</option>)}
         </Select>
         {chosen && <div id="new-job-pipeline-about" className="preset-about">
           {chosen.description && <p>{chosen.description}</p>}

@@ -943,7 +943,7 @@ export function FactoryPage({ role = "admin", onSignedOut }) {
       loading={loading}
       refreshing={Boolean(data && refreshing)}
     />
-    {data && <p className="page-note">Read-only view of the loaded factory from <code>{locations.pipelines}</code>, <code>{locations.agents}</code>, <code>{locations.scripts}</code>, and <code>{locations.automations}</code>. Click any step or agent to inspect its script, front matter, or prompt. Edit files in git and run <code>darkm reload</code>.</p>}
+    {data && <p className="page-note">Read-only view of the loaded factory from <code>{locations.pipelines}</code>, <code>{locations.agents}</code>, <code>{locations.scripts}</code>, and <code>{locations.automations}</code>. Click any step or agent to inspect its script, front matter, or prompt. Edit files in git and run <code>darkm reload</code>. <a href="#/pipelines">Open pipeline editor</a> to manage pipelines in DarkM.</p>}
     {updates.length > 0 && <div className="page-warning factory-warning" role="status">
       <p><strong>{factoryUpdateLine(updates)}</strong> Run <code>darkm factory upgrade</code>, then <code>darkm reload</code>.</p>
       <ul className="factory-warning-files">

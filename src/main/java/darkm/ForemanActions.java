@@ -21,6 +21,12 @@ public final class ForemanActions {
         this.config = jobs.config();
     }
 
+    java.nio.file.Path recoveryDirectory(ObjectNode job) { return jobs.recoveryDirectory(job); }
+
+    ObjectNode createPipelineDraft(ObjectNode draft) throws Exception {
+        return new PipelineLibrary(store).create(draft);
+    }
+
     /** Return bounded, recent job context suitable for an LLM prompt. */
     public synchronized String context() {
         try {
@@ -35,6 +41,18 @@ public final class ForemanActions {
                 for (JsonNode step : pipeline.path("steps")) steps.add(step.path("name").asText());
                 if (pipeline.hasNonNull("description")) summary.set("description", pipeline.get("description"));
             });
+            for (ObjectNode item : store.list("pipeline_draft")) {
+                int version = item.path("publishedVersion").asInt();
+                if (version == 0) continue;
+                JsonNode definition = item.path("versions").path(version - 1).path("definition");
+                if (!definition.isObject()) continue;
+                ObjectNode summary = pipelines.putObject(item.path("id").asText());
+                summary.put("name", definition.path("name").asText());
+                summary.put("require_work_item", definition.path("require_work_item").asBoolean());
+                var steps = summary.putArray("steps");
+                for (JsonNode step : definition.path("steps")) steps.add(step.path("name").asText());
+                if (definition.hasNonNull("description")) summary.set("description", definition.get("description"));
+            }
             var repos = result.putArray("repositories");
             for (JsonNode repo : config.config().path("github").path("repositories")) repos.addObject().put("provider", "github").put("repo", repo.asText());
             for (ObjectNode saved : store.list("project")) {
@@ -74,6 +92,10 @@ public final class ForemanActions {
 
     /** Execute a validated start or retry action and return its job ID. */
     public synchronized String execute(Map<String, Object> action) {
+        return execute(action, "");
+    }
+
+    synchronized String execute(Map<String, Object> action, String expectedRun) {
         try {
             String type = value(action, "type");
             if (type.equals("start")) {
@@ -89,10 +111,13 @@ public final class ForemanActions {
                 return job.path("id").asText();
             }
             if (type.equals("retry")) {
+                synchronized (jobs) {
                 String id = value(action, "job_id");
                 if (!id.matches("job_[a-f0-9]{12}")) throw new IllegalArgumentException("Invalid job ID");
                 ObjectNode existing = jobs.store().get("job", id);
                 if (existing == null || !existing.path("state").asText().equals("failed")) throw new IllegalArgumentException("Retry requires an existing failed job");
+                if (!expectedRun.isBlank() && !expectedRun.equals(existing.path("current_run").asText()))
+                    throw new IllegalArgumentException("The failed run has changed; ask Foreman to review it");
                 String step = value(action, "step");
                 ObjectNode body = JSON.createObjectNode().put("from_step", step);
                 body.put("foreman_no_auto_merge", true);
@@ -103,6 +128,7 @@ public final class ForemanActions {
                 WebServer.Response response = jobs.handle("POST", "/api/v1/tickets/" + id + "/rerun", Map.of(), body);
                 if (response == null || response.status() >= 400) throw new IllegalArgumentException("Retry was rejected");
                 return id;
+                }
             }
             throw new IllegalArgumentException("Action type must be start or retry");
         } catch (Exception e) { throw new IllegalArgumentException("Could not execute Foreman action: " + e.getMessage(), e); }

@@ -183,6 +183,20 @@ public final class ConfigEndpoints {
     private ObjectNode pipelines() {
         ObjectNode result = JSON.createObjectNode().put("default", defaultPipeline());
         ArrayNode values = pipelineViews();
+        try {
+            for (ObjectNode item : store.list("pipeline_draft")) {
+                int version = item.path("publishedVersion").asInt();
+                if (version == 0) continue;
+                JsonNode published = item.path("versions").path(version - 1);
+                if (!published.isObject()) continue;
+                JsonNode definition = published.path("definition");
+                ObjectNode view = values.addObject().put("name", item.path("id").asText())
+                        .put("display_name", definition.path("name").asText()).put("version", version).put("source", "app");
+                for (String field : List.of("description", "inputs", "steps", "require_work_item")) {
+                    if (definition.has(field)) view.set(field, definition.get(field).deepCopy());
+                }
+            }
+        } catch (Exception e) { throw new IllegalStateException("Could not load published pipelines", e); }
         result.set("pipelines", values);
         result.set("presets", values.deepCopy());
         return result;

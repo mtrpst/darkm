@@ -20,6 +20,7 @@ const JobsPage = lazy(() => import("./jobs-page.jsx").then(m => ({ default: m.Jo
 const RunnersPage = lazy(() => import("./runners.jsx").then(m => ({ default: m.RunnersPage })));
 const SettingsPage = lazy(() => import("./settings-page.jsx").then(m => ({ default: m.SettingsPage })));
 const ForemanPage = lazy(() => import("./foreman-page.jsx").then(m => ({ default: m.ForemanPage })));
+const PipelineEditor = lazy(() => import("./pipeline-editor.jsx").then(m => ({ default: m.PipelineEditor })));
 
 const pollMillis = 2000;
 const emptyStatus = { runners: [], queue: null };
@@ -247,13 +248,14 @@ function App() {
       </div>
     </aside>
     <main className="app-main">
-      <RouteErrorBoundary resetKey={`${route.view}:${route.jobID || route.page || ""}`}>
+      <RouteErrorBoundary resetKey={`${route.view}:${route.jobID || route.page || route.pipelineID || ""}`}>
         <Suspense fallback={<PageRouteSkeleton />}>
           {route.view === "jobs" && <JobsPage runners={status.runners} role={role} create={route.create} retryID={route.retryID} onSignedOut={signedOut} />}
           {route.view === "automations" && <AutomationsPage runners={status.runners} role={role} onSignedOut={signedOut} />}
           {route.view === "job" && <JobPage key={route.jobID} jobID={route.jobID} role={role} onSignedOut={signedOut} />}
           {route.view === "dashboard" && <DashboardPage role={role} onSignedOut={signedOut} />}
-          {route.view === "foreman" && <ForemanPage onSignedOut={signedOut} />}
+          {route.view === "foreman" && <ForemanPage role={role} onSignedOut={signedOut} />}
+          {route.view === "pipelines" && <PipelineEditor key={route.pipelineID} pipelineID={route.pipelineID} role={role} onSignedOut={signedOut} />}
           {route.view === "settings" && <SettingsPage page={route.page} setup={setup} me={session.me} role={role} onSignedOut={signedOut} onSetupChange={setSetup} />}
           {route.view === "runners" && <RunnersPage runners={status.runners} queue={status.queue} loaded={loaded} error={error} role={role} onChange={() => loader.current.refresh()} onSignedOut={signedOut} />}
         </Suspense>

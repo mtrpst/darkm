@@ -18,6 +18,11 @@ export function routeFromHash(hash, role = "admin") {
   }
   if (withQuery === "new") return { view: "jobs", jobID: "", create: true, retryID: "" };
   const value = withQuery;
+  if (value === "pipelines") return { view: "pipelines", jobID: "", pipelineID: "" };
+  if (value.startsWith("pipelines/") && value.slice(10)) {
+    try { return { view: "pipelines", jobID: "", pipelineID: decodeURIComponent(value.slice(10)) }; }
+    catch { return { view: "pipelines", jobID: "", pipelineID: "" }; }
+  }
   if (value.startsWith("jobs/") && value.slice(5)) {
     try {
       return { view: "job", jobID: decodeURIComponent(value.slice(5)) };

@@ -16,6 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicLong;
 
 /** Executes jobs locally; the caller owns persistence and the run lifecycle. */
@@ -57,12 +58,18 @@ public final class LocalWorkers implements AutoCloseable {
 
     private final ExecutorService pool;
     private final Listener listener;
+    private final Semaphore permits;
     private final Map<String, ActiveRun> active = new ConcurrentHashMap<>();
 
     public LocalWorkers(int count, Listener listener) {
+        this(count, listener, new Semaphore(count));
+    }
+
+    public LocalWorkers(int count, Listener listener, Semaphore permits) {
         if (count < 1) throw new IllegalArgumentException("worker count must be at least one");
         this.pool = Executors.newFixedThreadPool(count);
         this.listener = listener;
+        this.permits = permits;
     }
 
     public void submit(Run run) {
@@ -70,7 +77,17 @@ public final class LocalWorkers implements AutoCloseable {
         if (active.putIfAbsent(run.id(), current) != null) {
             throw new IllegalStateException("run already submitted: " + run.id());
         }
-        pool.submit(() -> execute(run, current));
+        pool.submit(() -> {
+            try {
+                permits.acquire();
+                try { execute(run, current); }
+                finally { permits.release(); }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                active.remove(run.id(), current);
+                listener.finished(run.id(), "cancelled", "Worker interrupted");
+            }
+        });
     }
 
     public boolean cancel(String id) {
