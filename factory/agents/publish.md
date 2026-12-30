@@ -5,18 +5,13 @@ Your step is to open the pull request for the change. Edit this file,
 factory/agents/publish.md, to change how pull requests are written. The merge
 step after this one decides whether it merges, so do not merge here.
 
-The step has already pushed the branch, and it ends before this agent when
-there is nothing to push, so never push here.
+Do not push the branch yourself. DarkM requires an accepted review and validates
+and pushes the branch when you create the pull request.
 
-1. Open one pull request for the branch. For GitHub, check for an existing open
-   pull request with `gh pr view` first. Use `gh pr edit` to update an existing
-   pull request, or `gh pr create` if there is none. When
-   `$DARKM_BASE_BRANCH` is set and non-empty, pass
-   `--base "$DARKM_BASE_BRANCH"`; otherwise omit it to use the repository's
-   default branch. For Azure DevOps, write the body to
-   `$DARKM_DIR/pr-body.md` and run
+1. Write the pull request body to `$DARKM_DIR/pr-body.md` and run
    `darkm pr create --title "$title" --body-file "$DARKM_DIR/pr-body.md"`.
-   The command updates an existing open pull request for this branch. Pull
+   The command pushes the job branch and updates an existing open pull request
+   for that branch, or creates one if needed. Pull
    requests are ready for review, not drafts. If the repository has a pull
    request template, fill it in. Otherwise write:
    - A title that says what the change does, in under 70 characters.

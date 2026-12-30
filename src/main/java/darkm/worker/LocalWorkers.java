@@ -167,9 +167,13 @@ public final class LocalWorkers implements AutoCloseable {
         Map<String, String> env = builder.environment();
         env.clear();
         env.putAll(run.environment());
+        String ceiling = run.workspace().toAbsolutePath().normalize().getParent().toString();
+        String configuredCeilings = env.get("GIT_CEILING_DIRECTORIES");
+        env.put("GIT_CEILING_DIRECTORIES", ceiling + (configuredCeilings == null || configuredCeilings.isBlank() ? "" : File.pathSeparator + configuredCeilings));
         String path = env.getOrDefault("PATH", System.getenv().getOrDefault("PATH", "/usr/bin:/bin"));
         env.put("PATH", run.controlDirectory().resolve("scripts") + ":" + run.controlDirectory().resolve("bin") + ":" + path);
         env.put("DARKM_DIR", run.controlDirectory().toAbsolutePath().toString());
+        env.put("DARKM_WORKSPACE", run.workspace().toAbsolutePath().normalize().toString());
         if (returnTo != null && !returnTo.isBlank()) env.put("DARKM_RETURN_TO", returnTo);
         if (model != null && !model.isBlank()) env.put("DARKM_STEP_MODEL", model);
         Process process = builder.start();
@@ -257,11 +261,25 @@ public final class LocalWorkers implements AutoCloseable {
             List<String> args = new ArrayList<>(List.of(shellQuote(executable), "exec", "--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox"));
             args.add("\"$@\"");
             args.add("-");
-                String script = "#!/bin/sh\nset -e\nmodel=${DARKM_STEP_MODEL:-}\nif [ -z \"$model\" ]; then model=" + shellQuote(agent.model() == null ? "" : agent.model()) + "; fi\nset -- -c \"model_reasoning_effort=\\\"${DARKM_REASONING_EFFORT:-xhigh}\\\"\"\nif [ -n \"$model\" ]; then set -- --model \"$model\" \"$@\"; fi\n{ printf 'You are working in a clone of %s on branch %s.\\nThe control directory is %s. Files named below without a path are there.\\n\\n' \"$DARKM_REPO\" \"$DARKM_BRANCH\" \"$DARKM_DIR\"; "
+                String script = "#!/bin/sh\nset -e\n"
+                    + "if [ -n \"${DARKM_JOB_ID:-}\" ]; then\n"
+                    + "  root=$(git rev-parse --show-toplevel) || { echo 'Job workspace is not a Git checkout' >&2; exit 1; }\n"
+                    + "  [ \"$(cd \"$root\" && pwd -P)\" = \"$(cd \"$DARKM_WORKSPACE\" && pwd -P)\" ] || { echo 'Git checkout is not the job workspace' >&2; exit 1; }\n"
+                    + "  branch=$(git symbolic-ref --quiet --short HEAD) || { echo 'Job workspace has no branch' >&2; exit 1; }\n"
+                    + "  [ \"$branch\" = \"${DARKM_WORKSPACE_BRANCH:-$DARKM_BRANCH}\" ] || { echo 'Job workspace is on the wrong branch' >&2; exit 1; }\n"
+                    + "  origin=$(git remote get-url origin)\n"
+                    + "  case \"${DARKM_PROVIDER:-github}:$origin\" in\n"
+                    + "    github:https://github.com/\"$DARKM_REPO\"|github:https://github.com/\"$DARKM_REPO\".git|github:git@github.com:\"$DARKM_REPO\"|github:git@github.com:\"$DARKM_REPO\".git|github:ssh://git@github.com/\"$DARKM_REPO\"|github:ssh://git@github.com/\"$DARKM_REPO\".git|azure_devops:\"${DARKM_REPO_URL:-}\") ;;\n"
+                    + "    *) echo 'Job workspace origin does not match the selected repository' >&2; exit 1 ;;\n"
+                    + "  esac\nfi\n"
+                    + "export DARKM_AGENT_STATUS_FILE=\"$DARKM_DIR/agent-status\"\nrm -f \"$DARKM_AGENT_STATUS_FILE\"\nmodel=${DARKM_STEP_MODEL:-}\nif [ -z \"$model\" ]; then model=" + shellQuote(agent.model() == null ? "" : agent.model()) + "; fi\nset -- -c \"model_reasoning_effort=\\\"${DARKM_REASONING_EFFORT:-xhigh}\\\"\"\nif [ -n \"$model\" ]; then set -- --model \"$model\" \"$@\"; fi\n{ printf 'You are working in a clone of %s on branch %s.\\nThe control directory is %s. Files named below without a path are there.\\n\\n' \"$DARKM_REPO\" \"$DARKM_BRANCH\" \"$DARKM_DIR\"; "
                     + "if [ -f \"$DARKM_DIR/prompts/rules.md\" ]; then cat \"$DARKM_DIR/prompts/rules.md\"; printf '\\n\\n'; fi; cat " + shellQuote(prompt.toAbsolutePath().toString())
                     + "; if [ -f \"$DARKM_DIR/return-feedback.md\" ]; then printf '\\n\\n# Feedback from a later step\\n\\n'; cat \"$DARKM_DIR/return-feedback.md\"; fi; "
                     + "if [ -n \"${DARKM_RETURN_TO:-}\" ]; then printf '\\n\\nWhen earlier work needs a material revision, run darkm return with two arguments: what must change and why; then stop this step. Do not return for task size or ordinary decisions.\\n'; fi; "
-                    + "printf '\\n\\n# The task\\n\\n%s' \"${DARKM_PROMPT:-}\"; } | " + String.join(" ", args) + "\n";
+                    + "printf '\\n\\nWhen your assigned step is complete, write completed to $DARKM_AGENT_STATUS_FILE. If you cannot complete it, write blocked instead. Do not write completed when work is blocked or unfinished. If you use darkm return, it records the return status for you.\\n'; "
+                    + "printf '\\n\\n# The task\\n\\n%s' \"${DARKM_PROMPT:-}\"; } | " + String.join(" ", args) + "\n"
+                    + "status=$(cat \"$DARKM_AGENT_STATUS_FILE\" 2>/dev/null || true)\n"
+                    + "case \"$status\" in completed) ;; returned) [ -f \"$DARKM_DIR/return-request.md\" ] || { echo 'Agent returned without a return request' >&2; exit 1; } ;; blocked) echo 'Agent reported that work is blocked' >&2; exit 1 ;; *) echo 'Agent did not report completed or blocked' >&2; exit 1 ;; esac\n";
             writeExecutable(agents.resolve(name), script);
         }
         String javaExec = Path.of(System.getProperty("java.home"), "bin", "java").toString();
@@ -279,7 +297,8 @@ public final class LocalWorkers implements AutoCloseable {
                     [ "$#" -eq 3 ] && [ -n "$2" ] && [ -n "$3" ] || { echo 'Usage: darkm return "what must change" "why"' >&2; exit 1; }
                     case "$2" in *[![:space:]]*) ;; *) echo 'Describe what must change' >&2; exit 1 ;; esac
                     case "$3" in *[![:space:]]*) ;; *) echo 'Explain why it must change' >&2; exit 1 ;; esac
-                    printf 'What must change: %%s\\nWhy: %%s\\n' "$2" "$3" > "$DARKM_DIR/return-request.md" ;;
+                    printf 'What must change: %%s\\nWhy: %%s\\n' "$2" "$3" > "$DARKM_DIR/return-request.md"
+                    [ -z "${DARKM_AGENT_STATUS_FILE:-}" ] || printf returned > "$DARKM_AGENT_STATUS_FILE" ;;
                   merge|gate|verdict|pr) %s ;;
                   *) echo "darkm $1 is not yet supported by the Java worker" >&2; exit 1 ;;
                 esac
