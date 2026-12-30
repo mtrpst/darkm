@@ -9,9 +9,9 @@ import darkm.azure.AzureCli;
 import darkm.azure.AzureDevOps;
 import darkm.azure.AzureDevOpsTargets;
 import darkm.web.WebServer;
-import darkm.worker.LocalWorkers;
+import darkm.worker.StepRunner;
 import darkm.worker.PipelineGraph;
-import darkm.worker.GraphWorkers;
+import darkm.worker.PipelineRunner;
 import darkm.worker.PullRequests;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -30,14 +30,14 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
-/** Stores jobs and connects them to local workers. */
-public final class Jobs implements GraphWorkers.Listener, AutoCloseable {
+/** Stores jobs and starts their pipelines. */
+public final class Jobs implements PipelineRunner.Listener, AutoCloseable {
     private static final ObjectMapper JSON = new ObjectMapper();
     private final Store store;
     private final DarkMConfig config;
     private final AzureDevOpsTargets azureTargets;
     private final Path stateDirectory;
-    private final GraphWorkers graphWorkers;
+    private final PipelineRunner pipelineRunner;
     private final ScheduledExecutorService pullRequestChecks = Executors.newSingleThreadScheduledExecutor();
 
     Store store() { return store; }
@@ -68,7 +68,7 @@ public final class Jobs implements GraphWorkers.Listener, AutoCloseable {
         this.config = config;
         this.azureTargets = new AzureDevOpsTargets(config, store);
         this.stateDirectory = stateDirectory;
-        this.graphWorkers = config.workerCount() > 0 ? new GraphWorkers(config.workerCount(), this) : null;
+        this.pipelineRunner = config.workerCount() > 0 ? new PipelineRunner(config.workerCount(), this) : null;
         for (ObjectNode job : store.list("job")) {
             if (!job.path("pipeline_snapshot").isObject()) removeLegacyJob(job.path("id").asText());
         }
@@ -76,7 +76,7 @@ public final class Jobs implements GraphWorkers.Listener, AutoCloseable {
             if (!job.path("state").asText().equals("working")) continue;
             ObjectNode run = store.get("run", job.path("current_run").asText());
             if (run != null && run.path("status").asText().equals("queued")) {
-                if (graphWorkers != null) {
+                if (pipelineRunner != null) {
                     store.delete("run", run.path("id").asText());
                     queue(job);
                 }
@@ -203,7 +203,7 @@ public final class Jobs implements GraphWorkers.Listener, AutoCloseable {
             job.put("pipeline_files_captured", true);
         }
         ObjectNode pipeline = pipelineFor(job);
-        Map<String, LocalWorkers.Agent> agents = new HashMap<>();
+        Map<String, StepRunner.Agent> agents = new HashMap<>();
         JsonNode selectedAgents = job.path("agents_snapshot");
         selectedAgents.properties().forEach(entry -> {
             String name = entry.getKey();
@@ -211,7 +211,7 @@ public final class Jobs implements GraphWorkers.Listener, AutoCloseable {
             String model = job.path("request").path("model").asText("");
             if (model.isBlank()) model = pipeline.path("model").asText("");
             if (model.isBlank()) model = agent.path("model").asText("");
-            agents.put(name, new LocalWorkers.Agent(agent.path("prompt").asText(), model, text(agent, "command")));
+            agents.put(name, new StepRunner.Agent(agent.path("prompt").asText(), model, text(agent, "command")));
         });
         Map<String, String> environment = new HashMap<>();
         for (String name : List.of("PATH", "TMPDIR", "LANG", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS")) if (System.getenv(name) != null) environment.put(name, System.getenv(name));
@@ -250,7 +250,7 @@ public final class Jobs implements GraphWorkers.Listener, AutoCloseable {
         job.put("current_run", runId).put("state", "working").put("updated_at", now());
         job.remove(List.of("gate", "error"));
         store.put("job", jobId, job);
-        if (graphWorkers != null) graphWorkers.submit(new GraphWorkers.Run(runId, root.resolve("workspace"), control,
+        if (pipelineRunner != null) pipelineRunner.submit(new PipelineRunner.Run(runId, root.resolve("workspace"), control,
                 pipeline, (ObjectNode) job.path("graph_state"), agents, environment, job.path("remaining_timeout_ms").asLong()));
     }
 
@@ -342,7 +342,7 @@ public final class Jobs implements GraphWorkers.Listener, AutoCloseable {
         switch (parts[1]) {
             case "cancel" -> {
                 if (!state.equals("working") && !state.equals("waiting")) throw new IllegalArgumentException("Job has already ended");
-                if (graphWorkers != null) graphWorkers.cancel(job.path("current_run").asText());
+                if (pipelineRunner != null) pipelineRunner.cancel(job.path("current_run").asText());
                 ObjectNode run = store.get("run", job.path("current_run").asText());
                 if (run != null && run.path("status").asText().equals("queued")) {
                     run.put("status", "cancelled").put("ended_at", now());
@@ -656,5 +656,5 @@ public final class Jobs implements GraphWorkers.Listener, AutoCloseable {
             }
         }
     }
-    @Override public void close() { pullRequestChecks.shutdownNow(); if (graphWorkers != null) graphWorkers.close(); }
+    @Override public void close() { pullRequestChecks.shutdownNow(); if (pipelineRunner != null) pipelineRunner.close(); }
 }

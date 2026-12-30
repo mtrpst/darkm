@@ -34,15 +34,15 @@ class SamplePipelineTest {
         AtomicReference<ObjectNode> saved = new AtomicReference<>();
         CountDownLatch waiting = new CountDownLatch(1), done = new CountDownLatch(1);
         AtomicReference<String> result = new AtomicReference<>();
-        GraphWorkers.Listener listener = new GraphWorkers.Listener() {
+        PipelineRunner.Listener listener = new PipelineRunner.Listener() {
             public void stateChanged(String id, ObjectNode state) { saved.set(state); if (state.path("status").asText().equals("waiting")) waiting.countDown(); }
             public void output(String id, String line) {}
             public void finished(String id, String status, String message) { result.set(status); done.countDown(); }
         };
-        Map<String, LocalWorkers.Agent> agents = Map.of("review", new LocalWorkers.Agent("Review", "", fakeAgent.toString()));
+        Map<String, StepRunner.Agent> agents = Map.of("review", new StepRunner.Agent("Review", "", fakeAgent.toString()));
         Map<String, String> env = Map.of("PATH", System.getenv().getOrDefault("PATH", "/usr/bin:/bin"));
-        try (GraphWorkers workers = new GraphWorkers(1, listener)) {
-            workers.submit(new GraphWorkers.Run("review1", directory.resolve("work"), control, graph, scheduler.initialState(), agents, env, 10000));
+        try (PipelineRunner workers = new PipelineRunner(1, listener)) {
+            workers.submit(new PipelineRunner.Run("review1", directory.resolve("work"), control, graph, scheduler.initialState(), agents, env, 10000));
             assertTrue(waiting.await(10, TimeUnit.SECONDS));
             assertEquals("step_failed", saved.get().path("reason").asText());
             assertFalse(Files.exists(control.resolve("review.json")));
@@ -50,8 +50,8 @@ class SamplePipelineTest {
         Files.createFile(control.resolve("write-review"));
         ObjectNode state = saved.get().deepCopy();
         scheduler.retry(state);
-        try (GraphWorkers workers = new GraphWorkers(1, listener)) {
-            workers.submit(new GraphWorkers.Run("review2", directory.resolve("work"), control, graph, state, agents, env, 10000));
+        try (PipelineRunner workers = new PipelineRunner(1, listener)) {
+            workers.submit(new PipelineRunner.Run("review2", directory.resolve("work"), control, graph, state, agents, env, 10000));
             assertTrue(done.await(10, TimeUnit.SECONDS));
             assertEquals("completed", result.get());
             assertEquals("accepted", Files.readString(control.resolve("outcome.txt")).trim());
@@ -70,12 +70,12 @@ class SamplePipelineTest {
         graph.putArray("steps").add(publish);
         CountDownLatch done = new CountDownLatch(1);
         AtomicReference<String> result = new AtomicReference<>();
-        try (GraphWorkers workers = new GraphWorkers(1, new GraphWorkers.Listener() {
+        try (PipelineRunner workers = new PipelineRunner(1, new PipelineRunner.Listener() {
             public void stateChanged(String id, ObjectNode state) {}
             public void output(String id, String line) {}
             public void finished(String id, String status, String message) { result.set(status + ":" + message); done.countDown(); }
         })) {
-            workers.submit(new GraphWorkers.Run("publish", directory.resolve("work"), control, graph,
+            workers.submit(new PipelineRunner.Run("publish", directory.resolve("work"), control, graph,
                     new PipelineGraph(graph).initialState(), Map.of(), Map.of("PATH", "/usr/bin:/bin", "DARKM_PROVIDER", "github", "DARKM_BRANCH", "dev/mart/test"), 10000));
             assertTrue(done.await(10, TimeUnit.SECONDS));
             assertEquals("completed:", result.get());
@@ -91,13 +91,13 @@ class SamplePipelineTest {
                 """);
         CountDownLatch waiting = new CountDownLatch(1);
         AtomicReference<ObjectNode> saved = new AtomicReference<>();
-        try (GraphWorkers workers = new GraphWorkers(1, new GraphWorkers.Listener() {
+        try (PipelineRunner workers = new PipelineRunner(1, new PipelineRunner.Listener() {
             public void stateChanged(String id, ObjectNode state) { saved.set(state); if (state.path("status").asText().equals("waiting")) waiting.countDown(); }
             public void output(String id, String line) {}
             public void finished(String id, String status, String message) {}
         })) {
-            workers.submit(new GraphWorkers.Run("blocked", directory.resolve("work"), directory.resolve("control"), graph,
-                    new PipelineGraph(graph).initialState(), Map.of("integrator", new LocalWorkers.Agent("Integrate", "", fakeAgent.toString())),
+            workers.submit(new PipelineRunner.Run("blocked", directory.resolve("work"), directory.resolve("control"), graph,
+                    new PipelineGraph(graph).initialState(), Map.of("integrator", new StepRunner.Agent("Integrate", "", fakeAgent.toString())),
                     Map.of("PATH", "/usr/bin:/bin"), 10000));
             assertTrue(waiting.await(10, TimeUnit.SECONDS));
             assertEquals("attempt_limit", saved.get().path("reason").asText());

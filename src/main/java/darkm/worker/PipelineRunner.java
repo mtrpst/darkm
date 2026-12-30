@@ -14,10 +14,10 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 
-/** Executes graph steps with LocalWorkers and reports durable graph state to its caller. */
-public final class GraphWorkers implements AutoCloseable {
+/** Chooses and coordinates pipeline steps; StepRunner runs commands and agents. */
+public final class PipelineRunner implements AutoCloseable {
     public record Run(String id, Path workspace, Path controlDirectory, JsonNode graph, ObjectNode state,
-                      Map<String, LocalWorkers.Agent> agents, Map<String, String> environment, long timeoutMillis) {}
+                      Map<String, StepRunner.Agent> agents, Map<String, String> environment, long timeoutMillis) {}
     public interface Listener {
         void stateChanged(String id, ObjectNode state);
         void output(String id, String line);
@@ -43,16 +43,16 @@ public final class GraphWorkers implements AutoCloseable {
     private record Active(Job job, PipelineGraph.Work work, Path control, Path workspace, String before, StringBuilder output) {}
     private final Map<String, Job> jobs = new ConcurrentHashMap<>();
     private final Map<String, Active> active = new ConcurrentHashMap<>();
-    private final LocalWorkers workers;
+    private final StepRunner stepRunner;
     private final Listener listener;
 
-    public GraphWorkers(int count, Listener listener) {
+    public PipelineRunner(int count, Listener listener) {
         this(count, listener, new Semaphore(count));
     }
 
-    public GraphWorkers(int count, Listener listener, Semaphore permits) {
+    public PipelineRunner(int count, Listener listener, Semaphore permits) {
         this.listener = listener;
-        workers = new LocalWorkers(count, new LocalWorkers.Listener() {
+        stepRunner = new StepRunner(count, new StepRunner.Listener() {
             public void stepStarted(String id, int index, String name) {}
             public void output(String id, String line) {
                 Active item = active.get(id);
@@ -87,8 +87,8 @@ public final class GraphWorkers implements AutoCloseable {
                     String checkoutId = run.id() + ":checkout";
                     active.put(checkoutId, new Active(job, null, run.controlDirectory(), run.workspace(), "", new StringBuilder()));
                     try {
-                        workers.submit(new LocalWorkers.Run(checkoutId, run.workspace(), run.controlDirectory(),
-                                List.of(new LocalWorkers.Step("checkout", "\"$DARKM_DIR/scripts/checkout.sh\"", null, 0)),
+                        stepRunner.submit(new StepRunner.Run(checkoutId, run.workspace(), run.controlDirectory(),
+                                List.of(new StepRunner.Step("checkout", "\"$DARKM_DIR/scripts/checkout.sh\"", null, 0)),
                                 run.agents(), run.environment(), 0, run.timeoutMillis()));
                     } catch (RuntimeException e) {
                         active.remove(checkoutId);
@@ -103,7 +103,7 @@ public final class GraphWorkers implements AutoCloseable {
         Job job = jobs.get(id);
         if (job == null) return false;
         job.cancelled = true;
-        for (var entry : active.entrySet()) if (entry.getValue().job == job) workers.cancel(entry.getKey());
+        for (var entry : active.entrySet()) if (entry.getValue().job == job) stepRunner.cancel(entry.getKey());
         if (active.values().stream().noneMatch(item -> item.job == job)) done(job, "cancelled", "");
         return true;
     }
@@ -165,9 +165,9 @@ public final class GraphWorkers implements AutoCloseable {
         String name = definition.path("name").asText(work.id());
         String agent = definition.path("type").asText().equals("agent") ? definition.path("agent").asText("") : "";
         String command = definition.path("type").asText().equals("command") ? definition.path("run").asText("") : "";
-        Map<String, LocalWorkers.Agent> agents = new HashMap<>(job.run.agents());
+        Map<String, StepRunner.Agent> agents = new HashMap<>(job.run.agents());
         if (!agent.isBlank()) {
-            LocalWorkers.Agent original = agents.get(agent);
+            StepRunner.Agent original = agents.get(agent);
             if (original == null) throw new IOException("Unknown agent: " + agent);
             String prompt = original.prompt() == null ? "" : original.prompt();
             boolean correctingOutcome = job.state.path("message").asText().startsWith("Invalid outcome:");
@@ -179,20 +179,20 @@ public final class GraphWorkers implements AutoCloseable {
             if (job.state.path("message").asText().startsWith("Invalid outcome:")) prompt += "\n\nYour previous response did not contain a valid outcome. " + job.state.path("message").asText() + ". Write one of the allowed labels to $DARKM_OUTCOME_FILE.";
             if (work.parallelId() != null) prompt += "\n\nThis workspace is isolated from other parallel steps. Preserve your changes here for integration; do not modify another step's workspace.";
             else if (definition.path("integrate").asBoolean(false) && !job.workspaces.isEmpty()) prompt += "\n\nParallel step workspaces are available in DARKM_PARALLEL_<STEP_ID> environment variables. They may contain both committed and uncommitted changes. Inspect each workspace and incorporate all intended changes into this workspace, resolving conflicts before reporting success.";
-            agents.put(agent, new LocalWorkers.Agent(prompt, original.model(), original.command()));
+            agents.put(agent, new StepRunner.Agent(prompt, original.model(), original.command()));
         }
         Map<String, String> env = new HashMap<>(job.run.environment());
         if (!parallelBranch.isBlank()) env.put("DARKM_WORKSPACE_BRANCH", parallelBranch);
         env.put("DARKM_OUTCOME_FILE", outcome.toAbsolutePath().toString());
         if (job.state.path("message").asText().startsWith("Invalid outcome:")) env.put("DARKM_PROMPT", "Provide only the outcome of the work already performed.");
         job.workspaces.forEach((id, path) -> env.put("DARKM_PARALLEL_" + id.toUpperCase().replace('-', '_'), path.toAbsolutePath().toString()));
-        LocalWorkers.Step step = new LocalWorkers.Step(name, command.isBlank() ? null : command, agent.isBlank() ? null : agent, 0);
+        StepRunner.Step step = new StepRunner.Step(name, command.isBlank() ? null : command, agent.isBlank() ? null : agent, 0);
         String workId = job.run.id() + ":" + work.id();
         active.put(workId, new Active(job, work, control, workspace, before, new StringBuilder()));
         try {
             long timeout = job.hasTimeout ? Math.max(1, remaining(job)) : 0;
-            workers.submit(new LocalWorkers.Run(workId, workspace, control, List.of(step), agents, env, 0, timeout));
-            if (job.cancelled) workers.cancel(workId);
+            stepRunner.submit(new StepRunner.Run(workId, workspace, control, List.of(step), agents, env, 0, timeout));
+            if (job.cancelled) stepRunner.cancel(workId);
         }
         catch (RuntimeException e) { active.remove(workId); throw e; }
     }
@@ -313,5 +313,5 @@ public final class GraphWorkers implements AutoCloseable {
         }
     }
 
-    @Override public void close() { workers.close(); }
+    @Override public void close() { stepRunner.close(); }
 }
