@@ -41,9 +41,12 @@ test("pipeline editor saves a draft before publishing and copies reusable steps"
   const select = [...document.querySelectorAll("label")].find(item => item.textContent.startsWith("Reusable step")).querySelector("select");
   await act(async () => { select.value = "t1"; select.dispatchEvent(new Event("change", { bubbles: true })); });
   await act(async () => button("Add copy").click());
+  const requireWorkItem = [...document.querySelectorAll("label")].find(item => item.textContent.includes("Require a work item number")).querySelector("input");
+  await act(async () => requireWorkItem.click());
   assert.equal(button("Publish").disabled, true);
   await act(async () => button("Save draft").click());
   assert.equal(saved.steps.length, 2);
+  assert.equal(saved.require_work_item, true);
   assert.equal(saved.steps[1].next, undefined);
   assert.deepEqual(saved.steps[1].outcomes, { passed: null });
   assert.equal(button("Publish").disabled, false);

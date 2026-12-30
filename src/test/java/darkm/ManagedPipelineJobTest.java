@@ -15,14 +15,33 @@ import org.junit.jupiter.api.io.TempDir;
 class ManagedPipelineJobTest {
     @TempDir Path directory;
 
-    @Test void exampleDevelopmentDraftPassesGraphValidation() throws Exception {
-        try (Store store = new Store(directory.resolve("example.db"));
-             var input = getClass().getResourceAsStream("/development-pipeline.json")) {
-            assertNotNull(input);
-            ObjectNode definition = (ObjectNode) new ObjectMapper().readTree(input);
-            PipelineLibrary library = new PipelineLibrary(store);
-            String id = library.create(definition).path("id").asText();
-            assertEquals(1, library.publish(id).path("publishedVersion").asInt());
+    @Test void removesOldFilePipelineJobsAndTheirHistoryWithoutDeletingWorkspace() throws Exception {
+        Files.createDirectories(directory.resolve("factory"));
+        Files.writeString(directory.resolve("config.yaml"), "server: {factory: factory, local_workers: 0}\n");
+        Files.writeString(directory.resolve("runner.yaml"), "slots: 1\n");
+        DarkMConfig config = DarkMConfig.load(directory.resolve("config.yaml"), directory.resolve("runner.yaml"));
+        ObjectMapper json = new ObjectMapper();
+        Path workspaceFile = directory.resolve("state/jobs/old/workspace/user-file");
+        Files.createDirectories(workspaceFile.getParent());
+        Files.writeString(workspaceFile, "keep");
+        try (Store store = new Store(directory.resolve("history.db"))) {
+            store.put("job", "old", json.createObjectNode().put("id", "old").put("pipeline", "default").put("state", "done"));
+            store.put("run", "old-run", json.createObjectNode().put("id", "old-run").put("job_id", "old"));
+            store.event("old-run", json.createObjectNode().put("type", "process.output"));
+            store.put("foreman_gate", "gate", json.createObjectNode().put("id", "gate").put("job_id", "old"));
+            store.put("recovery", "old-run", json.createObjectNode().put("run_id", "old-run").put("job_id", "old"));
+            ObjectNode managed = json.createObjectNode().put("id", "managed").put("state", "done");
+            managed.putObject("pipeline_snapshot").put("name", "Managed");
+            store.put("job", "managed", managed);
+            try (Jobs jobs = new Jobs(store, config, directory.resolve("state"))) {
+                assertNull(store.get("job", "old"));
+                assertNull(store.get("run", "old-run"));
+                assertTrue(store.events("old-run", 0).isEmpty());
+                assertNull(store.get("foreman_gate", "gate"));
+                assertNull(store.get("recovery", "old-run"));
+                assertNotNull(store.get("job", "managed"));
+                assertEquals("keep", Files.readString(workspaceFile));
+            }
         }
     }
 
@@ -40,6 +59,13 @@ class ManagedPipelineJobTest {
             String id = library.create(definition).path("id").asText();
             var endpoints = new ConfigEndpoints(config, store);
             assertTrue(endpoints.handle("GET", "/api/v1/pipelines", json.createObjectNode()).body().path("pipelines").isEmpty());
+            ObjectNode unavailable = json.createObjectNode().put("pipeline", id).put("prompt", "Test");
+            unavailable.putObject("vars").put("repo", "owner/test");
+            assertThrows(IllegalArgumentException.class, () -> jobs.start(unavailable));
+            unavailable.put("pipeline", "default");
+            assertThrows(IllegalArgumentException.class, () -> jobs.start(unavailable));
+            unavailable.remove("pipeline");
+            assertThrows(IllegalArgumentException.class, () -> jobs.start(unavailable));
             library.publish(id);
             assertEquals(id, endpoints.handle("GET", "/api/v1/pipelines", json.createObjectNode()).body().path("pipelines").get(0).path("name").asText());
             ObjectNode request = json.createObjectNode().put("pipeline", id).put("prompt", "Test");

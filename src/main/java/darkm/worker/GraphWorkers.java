@@ -64,7 +64,6 @@ public final class GraphWorkers implements AutoCloseable {
                     listener.output(item.job.run.id(), line);
                 }
             }
-            public void waiting(String id, int index, String message, String details) { finish(id, "failed", "Unexpected approval in command worker"); }
             public void finished(String id, String status, String message) { finish(id, status, message); }
         }, permits);
     }
@@ -89,7 +88,7 @@ public final class GraphWorkers implements AutoCloseable {
                     active.put(checkoutId, new Active(job, null, run.controlDirectory(), run.workspace(), "", new StringBuilder()));
                     try {
                         workers.submit(new LocalWorkers.Run(checkoutId, run.workspace(), run.controlDirectory(),
-                                List.of(new LocalWorkers.Step("checkout", "\"$DARKM_DIR/scripts/checkout.sh\"", null, null, null, 0)),
+                                List.of(new LocalWorkers.Step("checkout", "\"$DARKM_DIR/scripts/checkout.sh\"", null, 0)),
                                 run.agents(), run.environment(), 0, run.timeoutMillis()));
                     } catch (RuntimeException e) {
                         active.remove(checkoutId);
@@ -187,7 +186,7 @@ public final class GraphWorkers implements AutoCloseable {
         env.put("DARKM_OUTCOME_FILE", outcome.toAbsolutePath().toString());
         if (job.state.path("message").asText().startsWith("Invalid outcome:")) env.put("DARKM_PROMPT", "Provide only the outcome of the work already performed.");
         job.workspaces.forEach((id, path) -> env.put("DARKM_PARALLEL_" + id.toUpperCase().replace('-', '_'), path.toAbsolutePath().toString()));
-        LocalWorkers.Step step = new LocalWorkers.Step(name, command.isBlank() ? null : command, agent.isBlank() ? null : agent, null, null, 0);
+        LocalWorkers.Step step = new LocalWorkers.Step(name, command.isBlank() ? null : command, agent.isBlank() ? null : agent, 0);
         String workId = job.run.id() + ":" + work.id();
         active.put(workId, new Active(job, work, control, workspace, before, new StringBuilder()));
         try {

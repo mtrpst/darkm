@@ -18,7 +18,7 @@ class LocalWorkersTest {
     @Test void stopsAQuietStepAtItsConfiguredIdleLimit() throws Exception {
         Result result = new Result();
         try (LocalWorkers workers = new LocalWorkers(1, result)) {
-            workers.submit(run(new LocalWorkers.Step("quiet", "printf start; sleep 5", null, null, null, 0, 200), 5000));
+            workers.submit(run(new LocalWorkers.Step("quiet", "printf start; sleep 5", null, 0, 200), 5000));
             assertTrue(result.done.await(4, TimeUnit.SECONDS));
             assertEquals("timed_out", result.status);
             assertTrue(result.lines.stream().anyMatch(line -> line.contains("printing nothing")));
@@ -28,7 +28,7 @@ class LocalWorkersTest {
     @Test void stopsTheRunEvenWhenItsStepHasNoTimeLimit() throws Exception {
         Result result = new Result();
         try (LocalWorkers workers = new LocalWorkers(1, result)) {
-            workers.submit(run(new LocalWorkers.Step("slow", "sleep 5", null, null, null, 0), 200));
+            workers.submit(run(new LocalWorkers.Step("slow", "sleep 5", null, 0), 200));
             assertTrue(result.done.await(4, TimeUnit.SECONDS));
             assertEquals("timed_out", result.status);
         }
@@ -43,42 +43,9 @@ class LocalWorkersTest {
         assertEquals(0, new ProcessBuilder("git", "init", "-q", directory.toString()).start().waitFor());
         Result result = new Result();
         try (LocalWorkers workers = new LocalWorkers(1, result)) {
-            workers.submit(run(new LocalWorkers.Step("check", "if git rev-parse --show-toplevel >/dev/null 2>&1; then exit 1; fi", null, null, null, 0), 5000));
+            workers.submit(run(new LocalWorkers.Step("check", "if git rev-parse --show-toplevel >/dev/null 2>&1; then exit 1; fi", null, 0), 5000));
             assertTrue(result.done.await(5, TimeUnit.SECONDS));
             assertEquals("completed", result.status);
-        }
-    }
-
-    @Test void returnsMultipleTimesWithoutAGate() throws Exception {
-        Path fake = directory.resolve("fake-codex");
-        Files.writeString(fake, """
-                #!/bin/sh
-                input=$(cat)
-                case "$input" in
-                  *EARLIER_AGENT*)
-                    if [ -f "$DARKM_DIR/return-feedback.md" ]; then cat "$DARKM_DIR/return-feedback.md" >> "$DARKM_DIR/history"; fi ;;
-                  *LATER_AGENT*)
-                    if [ ! -f "$DARKM_DIR/one" ]; then touch "$DARKM_DIR/one"; darkm return first reason
-                    elif [ ! -f "$DARKM_DIR/two" ]; then touch "$DARKM_DIR/two"; darkm return second reason; fi ;;
-                esac
-                [ -f "$DARKM_DIR/return-request.md" ] || printf completed > "$DARKM_AGENT_STATUS_FILE"
-                """);
-        fake.toFile().setExecutable(true);
-        Result result = new Result();
-        List<LocalWorkers.Step> steps = List.of(
-                new LocalWorkers.Step("earlier", null, "earlier", null, null, 0),
-                new LocalWorkers.Step("later", null, "later", null, null, 0, 0, null, "earlier"));
-        Map<String, LocalWorkers.Agent> agents = Map.of(
-                "earlier", new LocalWorkers.Agent("EARLIER_AGENT", "", fake.toString()),
-                "later", new LocalWorkers.Agent("LATER_AGENT", "", fake.toString()));
-        try (LocalWorkers workers = new LocalWorkers(1, result)) {
-            workers.submit(new LocalWorkers.Run("loop", directory.resolve("work"), directory.resolve("control"), steps, agents,
-                    Map.of("PATH", System.getenv().getOrDefault("PATH", "/usr/bin:/bin")), 0, 5000));
-            assertTrue(result.done.await(5, TimeUnit.SECONDS));
-            assertEquals("completed", result.status);
-            String history = Files.readString(directory.resolve("control/history"));
-            assertTrue(history.contains("first"));
-            assertTrue(history.contains("second"));
         }
     }
 
@@ -92,8 +59,8 @@ class LocalWorkersTest {
             Files.createDirectories(control);
             Files.writeString(control.resolve("agent-status"), "completed");
             List<LocalWorkers.Step> steps = List.of(
-                    new LocalWorkers.Step("agent", null, "agent", null, null, 0),
-                    new LocalWorkers.Step("after", "touch \"$DARKM_DIR/after\"", null, null, null, 0));
+                    new LocalWorkers.Step("agent", null, "agent", 0),
+                    new LocalWorkers.Step("after", "touch \"$DARKM_DIR/after\"", null, 0));
             try (LocalWorkers workers = new LocalWorkers(1, result)) {
                 workers.submit(new LocalWorkers.Run(outcome, directory.resolve("work-" + outcome), control, steps,
                         Map.of("agent", new LocalWorkers.Agent("Test", "", fake.toString())),
@@ -118,8 +85,8 @@ class LocalWorkersTest {
             Result result = new Result();
             Path control = directory.resolve("verify-" + scenario);
             LocalWorkers.Step step = scenario.equals("script")
-                    ? new LocalWorkers.Step("script", "darkm agent agent", null, null, null, 0)
-                    : new LocalWorkers.Step("agent", null, "agent", null, null, 0);
+                    ? new LocalWorkers.Step("script", "darkm agent agent", null, 0)
+                    : new LocalWorkers.Step("agent", null, "agent", 0);
             Map<String, String> env = new HashMap<>(Map.of("PATH", System.getenv().getOrDefault("PATH", "/usr/bin:/bin"),
                     "DARKM_JOB_ID", "job_test", "DARKM_BRANCH", scenario.equals("wrongBranch") || scenario.equals("parallel") ? "dev/mart/other" : "dev/mart/job_test",
                     "DARKM_REPO", scenario.equals("wrongRepo") ? "example/other" : "example/repo"));
@@ -138,7 +105,7 @@ class LocalWorkersTest {
     @Test void cancelsAWorkingStep() throws Exception {
         Result result = new Result();
         try (LocalWorkers workers = new LocalWorkers(1, result)) {
-            workers.submit(run(new LocalWorkers.Step("slow", "sleep 5", null, null, null, 0), 10000));
+            workers.submit(run(new LocalWorkers.Step("slow", "sleep 5", null, 0), 10000));
             assertTrue(result.started.await(2, TimeUnit.SECONDS));
             assertTrue(workers.cancel("test"));
             assertTrue(result.done.await(2, TimeUnit.SECONDS));
@@ -158,7 +125,6 @@ class LocalWorkersTest {
         volatile String status;
         public void stepStarted(String id, int index, String name) { started.countDown(); }
         public synchronized void output(String id, String line) { lines.add(line); }
-        public void waiting(String id, int index, String message, String details) { done.countDown(); }
         public void finished(String id, String status, String message) { this.status = status; done.countDown(); }
     }
 }

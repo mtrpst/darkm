@@ -379,10 +379,6 @@ span.retry-as-new { display: inline-flex; }
 .pipeline ol { display: flex; width: max-content; min-width: 100%; align-items: stretch; margin: 0; padding: 4px; list-style: none; }
 .pipeline li { display: flex; flex: 1 0 auto; align-items: stretch; }
 .pipeline-edge { display: block; width: 8px; height: 1.5px; flex: none; align-self: center; background: var(--border); }
-.return-paths { position: relative; width: max-content; min-width: 100%; }
-.return-paths-lines { position: absolute; inset: 0 0 auto; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.return-paths-lines path { fill: none; stroke: var(--info); stroke-width: 1.5; stroke-dasharray: 3 3; }
-.return-paths-lines text { fill: var(--foreground); font-size: 10px; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
 .pipeline-compact { border-color: var(--border-subtle); background: var(--background); box-shadow: none; padding: 6px; }
 .pipeline-compact .pipeline-node { padding: 5px 8px; }
 .pipeline li[data-state="succeeded"] + li .pipeline-edge, .pipeline li[data-state="succeeded"] + li[data-state] .pipeline-edge, .pipeline li[data-state="approved"] + li .pipeline-edge, .pipeline li[data-state="approved"] + li[data-state] .pipeline-edge { background: color-mix(in srgb, var(--success) 50%, var(--border)); }
@@ -470,8 +466,6 @@ span.retry-as-new { display: inline-flex; }
 .new-job-actions .field-hint { margin: 0; }
 .preset-about { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted-foreground); }
 .preset-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.preset-return-preview { max-width: 100%; overflow-x: auto; }
-.preset-steps-returns { width: max-content; flex-wrap: nowrap; }
 .preset-steps li { display: flex; align-items: center; }
 .preset-steps li span { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; color: var(--muted-foreground); background: var(--muted); border-radius: 6px; padding: 1px 7px; }
 .preset-steps li + li::before { content: "→"; margin-right: 6px; color: var(--faint); }

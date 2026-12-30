@@ -46,10 +46,6 @@ public final class ConfigEndpoints {
         };
     }
 
-    private String defaultPipeline() {
-        return config.config().path("server").path("default_pipeline").asText("default");
-    }
-
     private ArrayNode repositoryNames() throws Exception {
         ArrayNode names = JSON.createArrayNode();
         JsonNode repositories = config.config().path("github").path("repositories");
@@ -145,44 +141,6 @@ public final class ConfigEndpoints {
 
     private ArrayNode pipelineViews() {
         ArrayNode result = JSON.createArrayNode();
-        for (String name : config.factory().pipelines().keySet().stream().sorted().toList()) {
-            JsonNode pipeline = config.factory().pipeline(name);
-            ObjectNode view = JSON.createObjectNode().put("name", name)
-                    .put("description", pipeline.path("description").asText(""));
-            for (String field : List.of("harness", "model", "runs_on", "inputs", "on_merge", "require_work_item")) {
-                if (pipeline.has(field)) view.set(field, pipeline.get(field).deepCopy());
-            }
-            boolean consolidated = Files.exists(config.factoryDirectory().resolve("factory.yaml"));
-            if (consolidated) view.put("source", "factory/factory.yaml");
-            else if (Files.exists(config.factoryDirectory().resolve("pipelines").resolve(name + ".yaml")))
-                view.put("source", "factory/pipelines/" + name + ".yaml");
-            else if (Files.exists(config.factoryDirectory().resolve("presets").resolve(name + ".yaml")))
-                view.put("source", "factory/presets/" + name + ".yaml");
-            ArrayNode steps = view.putArray("steps");
-            for (JsonNode step : pipeline.path("steps")) {
-                ObjectNode item = steps.addObject().put("name", step.path("name").asText());
-                for (String field : List.of("run", "gate", "trigger", "return_to")) {
-                    if (step.has(field)) item.set(field, step.get(field).deepCopy());
-                }
-                ArrayNode stepAgents = item.putArray("agents");
-                String agentName = step.path("agent").asText("");
-                JsonNode agent = config.factory().agent(agentName);
-                if (agent != null) {
-                    ObjectNode agentView = stepAgents.addObject().put("name", agentName);
-                    for (String field : List.of("harness", "model")) {
-                        JsonNode effective = step.has(field) ? step.get(field) : pipeline.has(field) ? pipeline.get(field) : agent.get(field);
-                        if (effective != null) agentView.set(field, effective.deepCopy());
-                    }
-                }
-            }
-            result.add(view);
-        }
-        return result;
-    }
-
-    private ObjectNode pipelines() {
-        ObjectNode result = JSON.createObjectNode().put("default", defaultPipeline());
-        ArrayNode values = pipelineViews();
         try {
             for (ObjectNode item : store.list("pipeline_draft")) {
                 int version = item.path("publishedVersion").asInt();
@@ -190,13 +148,19 @@ public final class ConfigEndpoints {
                 JsonNode published = item.path("versions").path(version - 1);
                 if (!published.isObject()) continue;
                 JsonNode definition = published.path("definition");
-                ObjectNode view = values.addObject().put("name", item.path("id").asText())
+                ObjectNode view = result.addObject().put("name", item.path("id").asText())
                         .put("display_name", definition.path("name").asText()).put("version", version).put("source", "app");
                 for (String field : List.of("description", "inputs", "steps", "require_work_item")) {
                     if (definition.has(field)) view.set(field, definition.get(field).deepCopy());
                 }
             }
         } catch (Exception e) { throw new IllegalStateException("Could not load published pipelines", e); }
+        return result;
+    }
+
+    private ObjectNode pipelines() {
+        ObjectNode result = JSON.createObjectNode().put("default", "");
+        ArrayNode values = pipelineViews();
         result.set("pipelines", values);
         result.set("presets", values.deepCopy());
         return result;
@@ -212,15 +176,16 @@ public final class ConfigEndpoints {
             ArrayNode usedPipelines = JSON.createArrayNode();
             for (JsonNode pipeline : pipelines) {
                 boolean used = false;
-                for (JsonNode step : pipeline.path("steps")) for (JsonNode agent : step.path("agents")) {
-                    if (!name.equals(agent.path("name").asText())) continue;
-                    ObjectNode use = uses.addObject().put("pipeline", pipeline.path("name").asText())
-                            .put("preset", pipeline.path("name").asText()).put("step", step.path("name").asText())
-                            .put("harness", agent.path("harness").asText(""));
-                    if (agent.has("model")) use.set("model", agent.get("model"));
+                String pipelineName = pipeline.path("display_name").asText(pipeline.path("name").asText());
+                for (JsonNode step : pipeline.path("steps")) {
+                    if (!name.equals(step.path("agent").asText())) continue;
+                    ObjectNode use = uses.addObject().put("pipeline", pipelineName)
+                            .put("preset", pipelineName).put("step", step.path("name").asText())
+                            .put("harness", view.path("harness").asText(""));
+                    if (view.has("model")) use.set("model", view.get("model"));
                     used = true;
                 }
-                if (used) usedPipelines.add(pipeline.path("name").asText());
+                if (used) usedPipelines.add(pipelineName);
             }
             view.set("pipelines", usedPipelines);
             view.set("presets", usedPipelines.deepCopy());
@@ -238,15 +203,11 @@ public final class ConfigEndpoints {
 
     private ObjectNode factory() {
         boolean consolidated = Files.exists(config.factoryDirectory().resolve("factory.yaml"));
-        ObjectNode result = JSON.createObjectNode().put("layout", consolidated ? "consolidated" : "directory")
-                .put("default_pipeline", defaultPipeline());
+        ObjectNode result = JSON.createObjectNode().put("layout", consolidated ? "consolidated" : "directory");
         ObjectNode locations = result.putObject("edit_locations");
-        locations.put("pipelines", consolidated ? "factory/factory.yaml" : "factory/pipelines/");
         locations.put("agents", "factory/agents/");
         locations.put("scripts", "factory/scripts/");
         locations.put("automations", "factory/automations/");
-        locations.put("default_pipeline", "config.yaml");
-        result.set("pipelines", pipelineViews());
         result.set("agents", agentViews());
         ArrayNode automations = result.putArray("automations");
         for (String name : config.factory().automations().keySet().stream().sorted().toList()) {
@@ -281,7 +242,7 @@ public final class ConfigEndpoints {
         boolean hasWorkers = config.workerCount() > 0;
         boolean hasAzure = !azureTargets.organization().isBlank() && !configuredAzureTargets.isEmpty();
         boolean hasProjects = !projects.isEmpty();
-        boolean hasPipeline = config.factory().pipeline(defaultPipeline()) != null;
+        boolean hasPipeline = !pipelineViews().isEmpty();
         result.put("azure_organization", azureTargets.organization());
         result.put("ready", (hasGitHubToken || hasAzure) && hasWorkers && hasProjects && hasPipeline);
         ArrayNode checks = result.putArray("checks");
@@ -289,7 +250,7 @@ public final class ConfigEndpoints {
         check(checks, "Azure DevOps", hasAzure, !hasGitHubToken, hasAzure ? "An organization and allowed repositories are configured. Sign in with az login to run jobs." : "Add an organization, project and repository under Settings → Projects.");
         check(checks, "Runner", hasWorkers, true, hasWorkers ? config.workerCount() + " local worker slots configured." : "No local worker slots configured.");
         check(checks, "Projects", hasProjects, true, hasProjects ? projects.size() + " configured." : "No repository is configured.");
-        check(checks, "Factory", hasPipeline, true, hasPipeline ? "Default pipeline is configured." : "Default pipeline was not found.");
+        check(checks, "Pipelines", hasPipeline, true, hasPipeline ? "A published pipeline is available." : "Create and publish a pipeline.");
         return result;
     }
 
@@ -316,8 +277,7 @@ public final class ConfigEndpoints {
 
     private ObjectNode github() throws Exception {
         JsonNode github = config.config().path("github");
-        ObjectNode result = JSON.createObjectNode().put("handle", github.path("handle").asText(""))
-                .put("auto_merge", github.path("auto_merge").asBoolean(true));
+        ObjectNode result = JSON.createObjectNode().put("handle", github.path("handle").asText(""));
         ArrayNode repos = result.putArray("repositories");
         repositoryNames().forEach(repo -> {
             ObjectNode item = repos.addObject().put("repo", repo.asText());

@@ -11,14 +11,11 @@ import { AgentBadges } from "./agent-badge.jsx";
 import { HarnessMark } from "./harness-mark.jsx";
 import { pipelineAgents } from "./agents.js";
 import { retryPrefill } from "./retry.js";
-import { ReturnPaths } from "./return-paths.jsx";
 
 function PipelineSteps({ steps }) {
-  const hasReturns = steps.some(step => step.return_to);
-  const list = <ol className={hasReturns ? "preset-steps preset-steps-returns" : "preset-steps"} aria-label="Steps">
-    {steps.map(step => <li key={step.name} data-return-step={hasReturns ? step.name : undefined}><span>{step.name}{(step.agents || []).map((agent, index) => <HarnessMark key={index} harness={agent.harness} className="preset-step-mark" />)}</span></li>)}
+  return <ol className="preset-steps" aria-label="Steps">
+    {steps.map(step => <li key={step.name}><span>{step.name}{(step.agents || []).map((agent, index) => <HarnessMark key={index} harness={agent.harness} className="preset-step-mark" />)}</span></li>)}
   </ol>;
-  return hasReturns ? <div className="preset-return-preview"><ReturnPaths steps={steps}>{list}</ReturnPaths></div> : list;
 }
 
 function NewJobSkeleton() {
@@ -294,9 +291,10 @@ export function NewJobPage({ role = "admin", retryID = "", onSignedOut }) {
       </div>
       <div>
         <label className="field-label" htmlFor="new-job-pipeline">Pipeline</label>
-        <Select id="new-job-pipeline" value={pipeline} onChange={changePipeline} disabled={pending} aria-describedby="new-job-pipeline-about">
+        <Select id="new-job-pipeline" value={pipeline} onChange={changePipeline} disabled={pending || !options.pipelines.length} aria-describedby="new-job-pipeline-about">
           {options.pipelines.map(item => <option key={item.name} value={item.name}>{item.display_name || item.name}</option>)}
         </Select>
+        {!options.pipelines.length && <p id="new-job-pipeline-about" className="field-hint">No published pipelines. {role === "viewer" ? "Ask an admin to create and publish one." : <a href="#/pipelines">Create and publish a pipeline</a>}.</p>}
         {chosen && <div id="new-job-pipeline-about" className="preset-about">
           {chosen.description && <p>{chosen.description}</p>}
           <PipelineSteps steps={chosen.steps} />

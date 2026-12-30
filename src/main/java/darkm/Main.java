@@ -37,7 +37,6 @@ public final class Main {
         }
         Store store = new Store(state.resolve("darkm.db"));
         PipelineLibrary pipelines = new PipelineLibrary(store, name -> config.factory().agent(name) != null);
-        pipelines.seedExample();
         Jobs jobs = new Jobs(store, config, state);
         Foreman foreman = new Foreman(store, new ForemanActions(jobs));
         Briefing briefing = new Briefing(store);

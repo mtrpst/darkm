@@ -18,19 +18,6 @@ public final class PipelineLibrary {
     public PipelineLibrary(Store store) { this(store, name -> true); }
     public PipelineLibrary(Store store, Predicate<String> agentExists) { this.store = store; this.agentExists = agentExists; }
 
-    public void seedExample() throws Exception {
-        synchronized (store) {
-            String id = "pipeline_development";
-            if (store.get("pipeline_draft", id) != null) return;
-            try (var input = PipelineLibrary.class.getResourceAsStream("/development-pipeline.json")) {
-                if (input == null) throw new IllegalStateException("Development pipeline is missing");
-                ObjectNode item = JSON.createObjectNode().put("id", id).put("publishedVersion", 0);
-                item.set("draft", object(JSON.readTree(input)));
-                store.put("pipeline_draft", id, item);
-            }
-        }
-    }
-
     public synchronized ObjectNode create(ObjectNode draft) throws Exception {
         String id = "pipeline_" + UUID.randomUUID().toString().replace("-", "");
         ObjectNode item = JSON.createObjectNode().put("id", id).put("publishedVersion", 0);

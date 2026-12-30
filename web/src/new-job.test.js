@@ -234,25 +234,6 @@ test("NewJobPage renders declared pipeline inputs, enforces required fields, and
   assert.deepEqual(posted[0].vars, { repo: "owner/repo", environment: "staging", region: "us-east-1" });
 });
 
-test("NewJobPage shows the configured return path", { timeout: 30000 }, async context => {
-  const { cleanup } = setupDOM();
-  globalThis.fetch = async url => {
-    if (url === "/api/v1/pipelines") return { ok: true, status: 200, json: async () => ({ default: "approval", pipelines: [{ name: "approval", steps: [{ name: "spec", agents: [] }, { name: "approve", agents: [] }, { name: "implement", agents: [], return_to: "spec" }] }] }) };
-    if (url === "/api/v1/repositories") return { ok: true, status: 200, json: async () => ({ repositories: ["owner/repo"] }) };
-    if (url === "/api/v1/runners") return { ok: true, status: 200, json: async () => ({ runners: [] }) };
-    throw new Error(`unexpected ${url}`);
-  };
-  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom", logLevel: "silent" });
-  const { createRoot } = await import("react-dom/client");
-  const root = createRoot(document.getElementById("root"));
-  context.after(async () => { await act(async () => root.unmount()); await server.close(); cleanup(); });
-  const { NewJobPage } = await server.ssrLoadModule("/src/new-job-page.jsx");
-  await act(async () => root.render(React.createElement(NewJobPage, { onSignedOut() {} })));
-  await eventually(() => assert.ok(document.querySelector(".preset-return-preview svg path")));
-  assert.match(document.querySelector(".preset-return-preview").textContent, /Return from implement to spec/);
-  assert.equal(document.querySelectorAll(".preset-return-preview [data-return-step]").length, 3);
-});
-
 test("NewJobPage submits the selected Azure DevOps project and repository", { timeout: 30000 }, async context => {
   const { dom, cleanup } = setupDOM();
   const posted = [];

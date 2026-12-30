@@ -44,6 +44,22 @@ const ticket = (id, state, extra = {}) => ({
 });
 const refusal = "step publish: GitHub rejected the push: ! [remote rejected] HEAD -> darkm/t_2 (refusing to allow a GitHub App to create or update workflow `.github/workflows/ci.yml` without `workflows` permission)";
 
+test("new jobs link to pipeline creation when no pipeline is published", { timeout: 30000 }, async context => {
+  const env = await setup(context, {
+    url: "http://localhost/#/new",
+    fetchImpl: async url => {
+      if (url === "/api/v1/pipelines") return reply(200, { pipelines: [] });
+      if (url === "/api/v1/repositories") return reply(200, { repositories: ["example/app"] });
+      if (url === "/api/v1/runners") return reply(200, { runners: [] });
+      return reply(404, { error: `unexpected ${url}` });
+    },
+  });
+  const { NewJobPage } = await env.server.ssrLoadModule("/src/new-job-page.jsx");
+  await env.render(React.createElement(NewJobPage, { role: "admin", onSignedOut: () => {} }));
+  await eventually(() => assert.ok(document.querySelector('#new-job-pipeline-about a[href="#/pipelines"]')));
+  assert.equal(document.querySelector("#new-job-pipeline").disabled, true);
+});
+
 test("selecting a pipeline created in the editor shows its steps", { timeout: 30000 }, async context => {
   const env = await setup(context, {
     url: "http://localhost/#/new",

@@ -47,6 +47,7 @@ const checkLinks = {
   Linear: ["#/settings/linear", "Open Linear settings"],
   Agents: ["#/settings/factory", "Open Factory"],
   Factory: ["#/settings/factory", "Open Factory"],
+  Pipelines: ["#/pipelines", "Open Pipelines"],
   Runner: ["#/runners", "Open Runners"],
 };
 export function checkLink(name) {
@@ -165,116 +166,20 @@ export function factoryUpdateLine(updates = []) {
     : `${updates.length} factory files are out of date.`;
 }
 
-// factoryLayoutLabel names how the loaded factory stores pipelines on disk.
-export function factoryLayoutLabel(layout = "") {
-  if (layout === "consolidated") return "Single file";
-  if (layout === "directory") return "Directory";
-  return "";
-}
-
 // factoryEditLocations normalizes the edit paths reported by /api/v1/factory.
 export function factoryEditLocations(factory) {
   const loc = factory?.edit_locations || {};
-  const fallbackPipelines = factory?.layout === "consolidated" ? "factory/factory.yaml" : "factory/pipelines/";
   return {
-    pipelines: loc.pipelines || fallbackPipelines,
     agents: loc.agents || "factory/agents/",
     scripts: loc.scripts || "factory/scripts/",
     automations: loc.automations || "factory/automations/",
-    default_pipeline: loc.default_pipeline || "config.yaml",
   };
-}
-
-// factorySummaryLine summarizes the counts shown on the read-only Factory page.
-export function factorySummaryLine(pipelines = [], agents = [], automations = []) {
-  const p = `${pipelines.length} ${pipelines.length === 1 ? "pipeline" : "pipelines"}`;
-  const a = `${agents.length} ${agents.length === 1 ? "agent" : "agents"}`;
-  if (!automations.length) return `${p} and ${a}.`;
-  const m = `${automations.length} ${automations.length === 1 ? "automation" : "automations"}`;
-  return `${p}, ${a}, and ${m}.`;
-}
-
-// automationsByPipeline groups linked automations by their target pipeline name.
-export function automationsByPipeline(automations = []) {
-  const grouped = new Map();
-  for (const automation of automations) {
-    const pipeline = automation?.pipeline || automation?.preset || "";
-    if (!pipeline) continue;
-    let list = grouped.get(pipeline);
-    if (!list) {
-      list = [];
-      grouped.set(pipeline, list);
-    }
-    list.push(automation);
-  }
-  for (const list of grouped.values()) {
-    list.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
-  }
-  return grouped;
-}
-
-// stepKind classifies a pipeline step as a gate, a downstream trigger, a direct
-// agent step, a shell script that invokes agents, or a pure shell step.
-export function stepKind(step) {
-  if (step?.gate) return "gate";
-  if (step?.trigger) return "trigger";
-  const agents = step?.agents || [];
-  if (!agents.length) return "shell";
-  const run = (step?.run || "").trim();
-  const scripts = step?.scripts || [];
-  if (!scripts.length && agents.length === 1 && (!run || run === `darkm agent ${agents[0].name}`)) {
-    return "agent";
-  }
-  return "script_agent";
-}
-
-export function stepKindLabel(step) {
-  const kind = stepKind(step);
-  if (kind === "gate") return "Gate";
-  if (kind === "trigger") return "Trigger";
-  if (kind === "agent") return "Agent";
-  if (kind === "script_agent") return "Script · Agent";
-  return "Shell";
-}
-
-// stepShellPreview is the first line of a shell-only step's command, for its
-// compact pipeline node.
-export function stepShellPreview(step) {
-  if (step?.gate || step?.trigger || (step?.agents || []).length > 0) return "";
-  return (step?.run || "").trim().split("\n")[0]?.trim() || "";
-}
-
-// stepNodePreview is the short preview shown inside a compact pipeline node for
-// non-agent steps (gate message, trigger target pipeline, or shell command).
-export function stepNodePreview(step) {
-  const kind = stepKind(step);
-  if (kind === "gate") return (step?.gate?.message || "").trim().split("\n")[0]?.trim() || "";
-  if (kind === "trigger") {
-    const target = step?.trigger?.pipeline || step?.trigger?.preset;
-    return target ? `→ ${target}` : "";
-  }
-  if (kind === "shell") return stepShellPreview(step);
-  return "";
 }
 
 // sortedEntries returns [key, value] pairs of an object in alphabetical key order.
 export function sortedEntries(map) {
   if (!map || typeof map !== "object") return [];
   return Object.entries(map).sort(([a], [b]) => a.localeCompare(b));
-}
-
-// durationShort formats milliseconds as a compact duration such as "5m" or "1h 30m".
-export function durationShort(millis) {
-  if (!millis || millis <= 0) return "";
-  const totalSeconds = Math.round(millis / 1000);
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  const parts = [];
-  if (hours) parts.push(`${hours}h`);
-  if (minutes) parts.push(`${minutes}m`);
-  if (seconds && !hours) parts.push(`${seconds}s`);
-  return parts.join(" ");
 }
 
 // agentOverridden reports whether a step runs an agent on a different harness

@@ -6,9 +6,9 @@ export const automationExample = `---
 schedule: "0 9 * * 1-5"   # optional; omit for manual-only
 timezone: UTC
 repo: owner/name
-pipeline: default
+pipeline: pipeline_id     # ID from the published pipeline's editor URL
 base_branch: develop      # optional; defaults to repository default branch
-harness: codex            # optional; agy, claude, codex or pi
+harness: codex            # optional
 model: gpt-5-codex        # optional
 ---
 Review open pull requests and report any that are ready to merge.`;

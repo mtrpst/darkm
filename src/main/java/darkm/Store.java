@@ -57,6 +57,12 @@ public final class Store implements AutoCloseable {
         }
     }
 
+    public synchronized void deleteEvents(String run) throws SQLException {
+        try (PreparedStatement p = db.prepareStatement("DELETE FROM events WHERE run=?")) {
+            p.setString(1, run); p.executeUpdate();
+        }
+    }
+
     public synchronized List<ObjectNode> events(String run, long after) throws Exception {
         List<ObjectNode> events = new ArrayList<>();
         try (PreparedStatement p = db.prepareStatement("SELECT seq,data FROM events WHERE run=? AND seq>? ORDER BY seq LIMIT 128")) {

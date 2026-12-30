@@ -154,6 +154,6 @@ test("Member UI passes role through App to Day-1 empty states on Dashboard, Jobs
   });
   await eventually(() => assert.equal(document.querySelector("h1")?.textContent, "Factory"));
   assert.deepEqual([...document.querySelectorAll(".settings-nav a")].map(a => a.getAttribute("href")), ["#/settings/factory", "#/settings/account"]);
-  await eventually(() => assert.match(document.querySelector(".settings-facts")?.textContent || "", /factory\/pipelines\//));
+  await eventually(() => assert.match(document.querySelector(".settings-facts")?.textContent || "", /factory\/agents\//));
   assert.match(document.querySelector('[aria-labelledby="automations-title"]')?.textContent || "", /create one/);
 });

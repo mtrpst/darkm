@@ -19,10 +19,13 @@ class AutomationsTest {
     @Test void manualRunsKeepOneActiveJobAndShowItsStatus() throws Exception {
         Factory factory = factory();
         try (Store store = new Store(directory.resolve("jobs.db"))) {
+            publishPipeline(store);
             AtomicInteger count = new AtomicInteger();
             try (Automations automations = new Automations(store, factory, request -> createJob(store, count, request))) {
                 ObjectNode body = automation("nightly", "");
                 assertEquals(201, automations.handle("POST", "/api/v1/automations", body).status());
+                assertEquals("Default", automations.handle("GET", "/api/v1/automations", null).body()
+                        .path("automations").get(0).path("pipeline_display_name").asText());
                 var first = automations.handle("POST", "/api/v1/automations/nightly/run", json.createObjectNode());
                 assertEquals(201, first.status());
                 assertEquals("web", first.body().path("source").asText());
@@ -46,6 +49,7 @@ class AutomationsTest {
     @Test void scheduledRunsWaitUntilExistingJobFinishes() throws Exception {
         Factory factory = factory();
         try (Store store = new Store(directory.resolve("jobs.db"))) {
+            publishPipeline(store);
             AtomicInteger count = new AtomicInteger();
             try (Automations automations = new Automations(store, factory, request -> createJob(store, count, request))) {
                 automations.handle("POST", "/api/v1/automations", automation("nightly", "* * * * *"));
@@ -67,6 +71,38 @@ class AutomationsTest {
         }
     }
 
+    @Test void removedOrUnpublishedPipelinesCannotRunAndDoNotTriggerSchedules() throws Exception {
+        Factory factory = factory();
+        try (Store store = new Store(directory.resolve("jobs.db"))) {
+            publishPipeline(store);
+            ObjectNode draft = json.createObjectNode().put("publishedVersion", 0);
+            store.put("pipeline_draft", "pipeline_draft", draft);
+            AtomicInteger count = new AtomicInteger();
+            try (Automations automations = new Automations(store, factory, request -> createJob(store, count, request))) {
+                assertThrows(IllegalArgumentException.class, () -> automations.handle("POST", "/api/v1/automations", automation("draft", "").put("pipeline", "pipeline_draft")));
+                ObjectNode legacy = automation("legacy", "* * * * *").put("pipeline", "default");
+                store.put("automation", "legacy", legacy);
+                store.put("automation_schedule", "legacy", json.createObjectNode()
+                        .put("next_due", Instant.now().minusSeconds(10).toString()).put("schedule", "* * * * *").put("timezone", "UTC"));
+                ObjectNode listed = (ObjectNode) automations.handle("GET", "/api/v1/automations", null).body().path("automations").get(0);
+                assertTrue(listed.path("pipeline_error").asText().contains("default"));
+                assertFalse(listed.has("next_due"));
+                assertThrows(IllegalArgumentException.class, () -> automations.handle("POST", "/api/v1/automations/legacy/run", json.createObjectNode()));
+                automations.checkSchedules();
+                assertEquals(0, count.get());
+                assertEquals("default", store.get("automation", "legacy").path("pipeline").asText());
+                assertEquals(200, automations.handle("PUT", "/api/v1/automations/legacy", automation("legacy", "")).status());
+                assertEquals(201, automations.handle("POST", "/api/v1/automations/legacy/run", json.createObjectNode()).status());
+            }
+        }
+    }
+
+    private void publishPipeline(Store store) throws Exception {
+        ObjectNode item = json.createObjectNode().put("publishedVersion", 1);
+        item.putArray("versions").addObject().putObject("definition").put("name", "Default");
+        store.put("pipeline_draft", "pipeline_default", item);
+    }
+
     private Factory factory() throws Exception {
         Path pipelines = directory.resolve("factory/pipelines");
         Files.createDirectories(pipelines);
@@ -75,7 +111,7 @@ class AutomationsTest {
     }
 
     private ObjectNode automation(String name, String schedule) {
-        return json.createObjectNode().put("name", name).put("repo", "owner/repo").put("pipeline", "default")
+        return json.createObjectNode().put("name", name).put("repo", "owner/repo").put("pipeline", "pipeline_default")
                 .put("prompt", "Original task").put("schedule", schedule).put("timezone", schedule.isEmpty() ? "" : "UTC");
     }
 

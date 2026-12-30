@@ -385,8 +385,8 @@ public final class Foreman implements AutoCloseable {
                     work_item_number (digits only), model and effort (none, minimal, low, medium, high or xhigh).
                     Set model and effort when the user requests them for the job. The model overrides the pipeline's model.
                     Existing proposals cannot be edited: create a revised proposal
-                    and ask the user to dismiss the old one. Use a configured provider/project/repo target. For retry use type, job_id, step and optional feedback
-                    and work_item_number.
+                    and ask the user to dismiss the old one. Use a configured provider/project/repo target. For retry use type, job_id and optional feedback
+                    and work_item_number; retries start the pipeline again from the beginning.
                     Include the full scope and verification in each task.
                     """
                     + "Context:\n" + actions.context() + "\nCurrent user message:\n" + text;

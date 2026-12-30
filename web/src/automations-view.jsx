@@ -42,12 +42,13 @@ function AutomationRow({ automation, running, now, canRun, confirmingDelete, del
     <td className="automation-detail">{automation.repo}{automation.base_branch && <> · <code>{automation.base_branch}</code></>}</td>
     <td className="automation-detail automation-preset">
       <div className="automation-preset-cell">
-        <span>{automation.pipeline || automation.preset || automation.agent}</span>
+        <span>{automation.pipeline_display_name || automation.pipeline || automation.preset || automation.agent}</span>
         {hasAgentOverride && <span className="automation-override-badge">
           {automation.harness && <HarnessMark harness={automation.harness} className="automation-override-mark" />}
           <span>{[automation.harness ? harnessLabel(automation.harness) : "", automation.model].filter(Boolean).join(" · ")}</span>
         </span>}
       </div>
+      {automation.pipeline_error && <span className="field-hint" role="status">{automation.pipeline_error} {automation.editable ? "Edit this automation and select a published pipeline." : "Update its automation file to select a published pipeline."}</span>}
     </td>
     <td className="automation-schedule">
       {scheduled
@@ -375,8 +376,9 @@ function AutomationEditorDialog({ automation, onlineHarnesses, onClose, onSaved,
             {optionsLoading && !pipelineOptions.length
               ? <span className="skeleton skeleton-control" aria-hidden="true" />
               : <Select id="automation-edit-pipeline" value={pipeline} onChange={changePipeline} disabled={pending || !pipelineOptions.length}>
-                {pipelineOptions.map(item => <option key={item} value={item}>{item}</option>)}
+                {pipelineOptions.map(item => <option key={item} value={item}>{options?.pipelines.find(pipeline => pipeline.name === item)?.display_name || item}</option>)}
               </Select>}
+            {options && !options.pipelines.length && <p className="field-hint">No published pipelines. <a href="#/pipelines">Create and publish a pipeline</a>.</p>}
           </div>
         </div>
         {optionsLoading && <p className="field-status" role="status" aria-busy="true">
@@ -612,7 +614,7 @@ function RunAutomationDialog({ automation, running, onlineHarnesses, onClose, on
             {optionsLoading && !pipelineOptions.length
               ? <span className="skeleton skeleton-control" aria-hidden="true" />
               : <Select id="automation-run-pipeline" value={pipeline} onChange={changePipeline} disabled={pending || !pipelineOptions.length}>
-                {pipelineOptions.map(item => <option key={item} value={item}>{item}</option>)}
+                {pipelineOptions.map(item => <option key={item} value={item}>{options?.pipelines.find(pipeline => pipeline.name === item)?.display_name || item}</option>)}
               </Select>}
           </div>
         </div>

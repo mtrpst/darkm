@@ -2,6 +2,7 @@ package darkm.web;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import darkm.Store;
+import darkm.PipelineLibrary;
 import darkm.config.DarkMConfig;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,6 +12,25 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ConfigEndpointsTest {
     @TempDir Path directory;
+
+    @Test void onlyPublishedManagedPipelinesAreOffered() throws Exception {
+        Files.writeString(directory.resolve("config.yaml"), "server: {}\n");
+        DarkMConfig config = DarkMConfig.load(directory.resolve("config.yaml"), Path.of("runner.yaml"));
+        ObjectMapper json = new ObjectMapper();
+        try (Store store = new Store(directory.resolve("pipelines.db"))) {
+            ConfigEndpoints pages = new ConfigEndpoints(config, store);
+            PipelineLibrary library = new PipelineLibrary(store);
+            String id = library.create((com.fasterxml.jackson.databind.node.ObjectNode) json.readTree("""
+                    {"name":"My pipeline","start":"work","steps":[{"id":"work","type":"command","run":"true"}]}
+                    """)).path("id").asText();
+            assertTrue(pages.handle("GET", "/api/v1/pipelines", json.createObjectNode()).body().path("pipelines").isEmpty());
+            library.publish(id);
+            var result = pages.handle("GET", "/api/v1/pipelines", json.createObjectNode()).body();
+            assertEquals("", result.path("default").asText());
+            assertEquals(id, result.path("pipelines").get(0).path("name").asText());
+            assertEquals("My pipeline", result.path("pipelines").get(0).path("display_name").asText());
+        }
+    }
 
     @Test void projectsAddedInTheAppAreAvailableAndCanBeRemoved() throws Exception {
         Files.writeString(directory.resolve("config.yaml"), "github:\n  repositories: [owner/existing]\n");

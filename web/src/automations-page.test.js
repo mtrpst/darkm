@@ -87,6 +87,7 @@ test("Automations page lists file and UI automations, creates/edits/deletes, and
       name: "nightly-review",
       repo: "owner/app",
       agent: "default",
+      pipeline_error: "Pipeline is no longer available.",
       schedule: "0 9 * * 1-5",
       timezone: "UTC",
       next_due: nextDue1,
@@ -107,6 +108,7 @@ test("Automations page lists file and UI automations, creates/edits/deletes, and
       name: "manual-codex-audit",
       repo: "owner/api",
       agent: "default",
+      pipeline_display_name: "Development workflow",
       harness: "codex",
       model: "gpt-5-codex",
       runs_on: ["gpu", "vpc"],
@@ -129,7 +131,7 @@ test("Automations page lists file and UI automations, creates/edits/deletes, and
       return reply(200, { repositories: ["owner/app", "owner/api"] });
     }
     if (url === "/api/v1/pipelines") {
-      return reply(200, { default: "default", pipelines: [{ name: "default" }, { name: "neon" }] });
+      return reply(200, { default: "default", pipelines: [{ name: "default", display_name: "Development workflow" }, { name: "neon" }] });
     }
     if (url === "/api/v1/automations" && (!options.method || options.method === "GET")) {
       return reply(200, { automations });
@@ -175,6 +177,8 @@ test("Automations page lists file and UI automations, creates/edits/deletes, and
   const rows = [...document.querySelectorAll("table.automations tbody tr")];
   // Row 0: file-based scheduled automation (no Edit/Delete buttons).
   assert.match(rows[0].textContent, /nightly-review/);
+  assert.match(rows[0].textContent, /Pipeline is no longer available.*Update its automation file/);
+  assert.match(rows[1].textContent, /Development workflow/);
   assert.match(rows[0].textContent, /File/);
   assert.match(rows[0].textContent, /0 9 \* \* 1-5/);
   assert.match(rows[0].textContent, /Done/);
