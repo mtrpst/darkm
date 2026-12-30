@@ -13,6 +13,7 @@ test("Foreman uses Codex memory and keeps job approval", { timeout: 30000 }, asy
   }
   dom.window.HTMLElement.prototype.scrollIntoView = () => {};
   let chat = {
+    model: "gpt-6.1-terra", effort: "medium",
     messages: [],
     contextUsage: { usedTokens: 48000, windowTokens: 128000, percent: 38 },
     proposals: { job1: { type: "start", repo: "owner/repo", pipeline: "default", task: "Build the requested change" } },
@@ -30,6 +31,13 @@ test("Foreman uses Codex memory and keeps job approval", { timeout: 30000 }, asy
   let gateDecision;
   let questionAnswer;
   globalThis.fetch = async (url, options = {}) => {
+    if (url === "/api/foreman/settings" && options.method === "POST") {
+      chat = { ...chat, ...JSON.parse(options.body) };
+      return { ok: true, status: 200, json: async () => chat };
+    }
+    if (url === "/api/foreman/settings") return { ok: true, status: 200, json: async () => ({
+      models: [{ id: "gpt-6.1-terra", efforts: ["medium", "high"] }, { id: "gpt-6-luna", efforts: ["high", "xhigh"] }],
+    }) };
     if (url === "/api/foreman/briefing/visit") return { ok: true, status: 200, json: async () => ({ since: "2026-12-28T00:00:00Z" }) };
     if (url.startsWith("/api/foreman/briefing?")) return { ok: true, status: 200, json: async () => ({ since: "2026-12-28T00:00:00Z", generated_at: "2026-12-29T00:00:00Z", runs: [] }) };
     if (url === "/api/v1/tickets/job4/approve") {
@@ -82,12 +90,20 @@ test("Foreman uses Codex memory and keeps job approval", { timeout: 30000 }, asy
 
   const { ForemanPage } = await server.ssrLoadModule("/src/foreman-page.jsx");
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  await act(async () => root.render(React.createElement(ForemanPage)));
+  await act(async () => root.render(React.createElement(ForemanPage, { role: "admin" })));
   for (let i = 0; i < 60 && !document.querySelector(".foreman-message button"); i++) await act(() => new Promise(resolve => setTimeout(resolve, 20)));
 
   assert.match(document.body.textContent, /Codex saves stable preferences in its local memory/);
   assert.match(document.body.textContent, /Build the requested change/);
   assert.match(document.body.textContent, /38%/);
+  const [model, effort] = document.querySelectorAll(".foreman-chat-controls select");
+  assert.equal(model.value, "gpt-6.1-terra");
+  assert.equal(effort.value, "medium");
+  await act(async () => { model.value = "gpt-6-luna"; model.dispatchEvent(new Event("change", { bubbles: true })); });
+  assert.equal(chat.model, "gpt-6-luna");
+  assert.equal(chat.effort, "high");
+  await act(async () => { effort.value = "xhigh"; effort.dispatchEvent(new Event("change", { bubbles: true })); });
+  assert.equal(chat.effort, "xhigh");
   assert.match(document.body.textContent, /No commit was found/);
   assert.match(document.body.textContent, /Working tree has changes/);
   assert.match(document.body.textContent, /Decision inbox/);
