@@ -617,6 +617,7 @@ function GatePanel({ ticket, canRun, onDone, onSignedOut }) {
     </div>
     {gate.message && <p className="prose gate-panel-message">{gate.message}</p>}
     {gate.details && <pre className="gate-details">{gate.details}</pre>}
+    {gate.plan && <div><h3>Plan</h3><pre className="gate-details">{gate.plan}</pre></div>}
     {graphRetry && graph.errors && Object.keys(graph.errors).length > 0 && <pre className="gate-details">{JSON.stringify(graph.errors, null, 2)}</pre>}
     {graphRetry && graph.attempts && Object.keys(graph.attempts).length > 0 && <p>Attempts: {Object.entries(graph.attempts).map(([name, count]) => `${name}: ${count}`).join(", ")}</p>}
     {canRun && <div className="gate-panel-controls">

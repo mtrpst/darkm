@@ -16,7 +16,7 @@ import { ReturnPaths } from "./return-paths.jsx";
 function PipelineSteps({ steps }) {
   const hasReturns = steps.some(step => step.return_to);
   const list = <ol className={hasReturns ? "preset-steps preset-steps-returns" : "preset-steps"} aria-label="Steps">
-    {steps.map(step => <li key={step.name} data-return-step={hasReturns ? step.name : undefined}><span>{step.name}{step.agents.map((agent, index) => <HarnessMark key={index} harness={agent.harness} className="preset-step-mark" />)}</span></li>)}
+    {steps.map(step => <li key={step.name} data-return-step={hasReturns ? step.name : undefined}><span>{step.name}{(step.agents || []).map((agent, index) => <HarnessMark key={index} harness={agent.harness} className="preset-step-mark" />)}</span></li>)}
   </ol>;
   return hasReturns ? <div className="preset-return-preview"><ReturnPaths steps={steps}>{list}</ReturnPaths></div> : list;
 }

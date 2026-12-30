@@ -107,6 +107,10 @@ public final class ForemanActions {
                 request.putObject("vars").put("repo", value(action, "repo"));
                 String wi = value(action, "work_item_number");
                 if (!wi.isBlank()) request.put("work_item_number", wi);
+                String model = value(action, "model");
+                if (!model.isBlank()) request.put("model", model);
+                String effort = value(action, "effort");
+                if (!effort.isBlank()) request.put("effort", effort);
                 ObjectNode job = jobs.start(request);
                 return job.path("id").asText();
             }

@@ -654,6 +654,7 @@ test("waiting job renders Gate panel with escaped <pre> details, timing, waiting
         step: "approve-spec",
         message: "Build this spec?",
         details: "# Spec\n<script>alert('xss')</script><img src=x onerror=alert(1)>",
+        plan: "Plan <script>unsafe</script>",
         waiting_since: now,
         timeout_at: future,
       },
@@ -691,6 +692,7 @@ test("waiting job renders Gate panel with escaped <pre> details, timing, waiting
   assert.match(asAdmin, /<code class="gate-panel-step">approve-spec<\/code>/);
   assert.match(asAdmin, /Build this spec\?/);
   assert.match(asAdmin, /<pre class="gate-details"># Spec\n&lt;script&gt;alert\(&#x27;xss&#x27;\)&lt;\/script&gt;&lt;img src=x onerror=alert\(1\)&gt;<\/pre>/);
+  assert.match(asAdmin, /<h3>Plan<\/h3><pre class="gate-details">Plan &lt;script&gt;unsafe&lt;\/script&gt;<\/pre>/);
   assert.doesNotMatch(asAdmin, /<script>/, "gate details must never render raw HTML");
   assert.match(asAdmin, /Paused <time dateTime=/);
   assert.match(asAdmin, /Times out in <time dateTime=/);

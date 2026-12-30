@@ -382,7 +382,10 @@ public final class Foreman implements AutoCloseable {
                     progress work. Each question is an object with text and, when related to a job, job_id and run_id.
                     Questions and actions remain in the inbox across conversations.
                     Each action has string fields. For start use type, provider, project, repo, pipeline, task and optional
-                    work_item_number (digits only). Use a configured provider/project/repo target. For retry use type, job_id, step and optional feedback
+                    work_item_number (digits only), model and effort (none, minimal, low, medium, high or xhigh).
+                    Set model and effort when the user requests them for the job. The model overrides the pipeline's model.
+                    Existing proposals cannot be edited: create a revised proposal
+                    and ask the user to dismiss the old one. Use a configured provider/project/repo target. For retry use type, job_id, step and optional feedback
                     and work_item_number.
                     Include the full scope and verification in each task.
                     """

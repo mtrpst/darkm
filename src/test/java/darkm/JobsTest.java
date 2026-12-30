@@ -37,6 +37,15 @@ class JobsTest {
             assertEquals(id, jobs.start(request).path("id").asText());
             waitForState(store, id, "waiting");
             ObjectNode waiting = store.get("job", id);
+            Path plan = directory.resolve("state/jobs").resolve(id).resolve(waiting.path("work_directory").asText()).resolve("control/spec.md");
+            Files.writeString(plan, "Plan to review");
+            ObjectNode detail = (ObjectNode) jobs.handle("GET", "/api/v1/tickets/" + id, Map.of(), json.createObjectNode()).body();
+            assertEquals("Plan to review", detail.path("ticket").path("gate").path("plan").asText());
+            assertFalse(store.get("job", id).path("gate").has("plan"));
+            Files.delete(plan);
+            Files.createSymbolicLink(plan, directory.resolve("config.yaml"));
+            detail = (ObjectNode) jobs.handle("GET", "/api/v1/tickets/" + id, Map.of(), json.createObjectNode()).body();
+            assertFalse(detail.path("ticket").path("gate").has("plan"));
             ObjectNode expected = json.createObjectNode().put("expected_run", waiting.path("current_run").asText())
                     .put("expected_gate_waiting_since", waiting.path("gate").path("waiting_since").asText())
                     .put("expected_gate_index", waiting.path("gate").path("index").asInt());
@@ -101,13 +110,14 @@ class JobsTest {
         try (Store store = new Store(directory.resolve("data.db")); Jobs jobs = new Jobs(store, config, directory.resolve("state"));
              Foreman foreman = new Foreman(store, new ForemanActions(jobs))) {
             foreman.propose(json.readTree("""
-                    [{"type":"start","repo":"owner/test","pipeline":"default","task":"Check"}]
+                    [{"type":"start","repo":"owner/test","pipeline":"default","task":"Check","model":"test-model"}]
                     """));
             String id = foreman.get().path("proposals").fieldNames().next();
             assertTrue(store.list("job").isEmpty());
             foreman.decide(id, true);
             assertThrows(IllegalArgumentException.class, () -> foreman.decide(id, true));
             assertEquals(1, store.list("job").size());
+            assertEquals("test-model", store.list("job").getFirst().path("request").path("model").asText());
             waitForState(store, store.list("job").getFirst().path("id").asText(), "done");
         }
     }
@@ -177,6 +187,20 @@ class JobsTest {
             assertTrue(prompt.contains("Agent instructions"));
             assertTrue(prompt.contains("Make a change"));
             assertTrue(codexArguments.contains("-c\nmodel_reasoning_effort=\"xhigh\""));
+            try (Foreman foreman = new Foreman(store, new ForemanActions(jobs))) {
+                foreman.propose(json.readTree("""
+                        [{"type":"start","repo":"owner/test","pipeline":"default","task":"Another change","model":"test-model","effort":"high"}]
+                        """));
+                String proposalId = foreman.get().path("proposals").fieldNames().next();
+                foreman.decide(proposalId, true);
+                ObjectNode proposed = store.list("job").stream().filter(item -> item.path("source").asText().equals("foreman")).findFirst().orElseThrow();
+                String proposedId = proposed.path("id").asText();
+                waitForState(store, proposedId, "done");
+                Path proposedArguments = directory.resolve("state/jobs").resolve(proposedId).resolve(proposed.path("work_directory").asText()).resolve("control/arguments.txt");
+                String selectedArguments = Files.readString(proposedArguments);
+                assertTrue(selectedArguments.contains("--model\ntest-model"));
+                assertTrue(selectedArguments.contains("-c\nmodel_reasoning_effort=\"high\""));
+            }
         }
     }
 
