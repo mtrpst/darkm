@@ -34,13 +34,6 @@ public final class ForemanActions {
             result.put("rules", "Only configured repositories and pipelines may be started. Approval is always a human decision.");
             result.set("agents", JSON.valueToTree(config.factory().agents().keySet()));
             ObjectNode pipelines = result.putObject("pipelines");
-            config.factory().pipelines().forEach((name, pipeline) -> {
-                ObjectNode summary = pipelines.putObject(name);
-                summary.put("require_work_item", pipeline.path("require_work_item").asBoolean());
-                var steps = summary.putArray("steps");
-                for (JsonNode step : pipeline.path("steps")) steps.add(step.path("name").asText());
-                if (pipeline.hasNonNull("description")) summary.set("description", pipeline.get("description"));
-            });
             for (ObjectNode item : store.list("pipeline_draft")) {
                 int version = item.path("publishedVersion").asInt();
                 if (version == 0) continue;
@@ -122,9 +115,8 @@ public final class ForemanActions {
                 if (existing == null || !existing.path("state").asText().equals("failed")) throw new IllegalArgumentException("Retry requires an existing failed job");
                 if (!expectedRun.isBlank() && !expectedRun.equals(existing.path("current_run").asText()))
                     throw new IllegalArgumentException("The failed run has changed; ask Foreman to review it");
-                String step = value(action, "step");
-                ObjectNode body = JSON.createObjectNode().put("from_step", step);
-                body.put("foreman_no_auto_merge", true);
+                if (!value(action, "step").isBlank()) throw new IllegalArgumentException("Retrying from a specific step is no longer supported; propose a full retry");
+                ObjectNode body = JSON.createObjectNode();
                 String feedback = value(action, "feedback");
                 if (!feedback.isBlank()) body.put("feedback", feedback);
                 String workItem = value(action, "work_item_number");

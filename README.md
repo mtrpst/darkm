@@ -17,6 +17,8 @@ The Gradle wrapper builds the interface on first start. The app reads `config.ya
 
 The server stores its own data in `.darkm/darkm.db` and does not migrate or modify the original database. Set `server.local_workers` in `config.yaml` to control how many jobs can run at once. If omitted, the existing `slots` in `runner.yaml` is used. A value of `0` disables local workers.
 
+Create and publish a pipeline in DarkM before starting a job. New installations have no pipelines. File-configured pipelines are no longer loaded; on upgrade, jobs created from those pipelines and their stored run history are removed. Their workspace files are left on disk. Existing automations that reference a removed pipeline need a published DarkM pipeline selected before they can run.
+
 GitHub access requires `gh` and its normal login or `GH_TOKEN`. Azure DevOps uses the Entra sign-in cached by Azure CLI for the OS user that runs DarkM. Codex must be on the path. Set `runner.yaml`'s `login: true` to use your local Codex login, or list other required environment variables under `env`. Factory scripts use the `darkm` command and `DARKM_` environment variables.
 
 ## Enable Azure DevOps
@@ -43,22 +45,11 @@ DarkM asks Azure CLI for a short-lived Entra access token for each Azure DevOps 
 
 Set `require_work_item: true` in a pipeline to require an Azure Boards work item number when starting a job. Other pipelines accept the number as an optional input. The run API uses `work_item_number`, and the runner provides it to agents and scripts as `DARKM_WORK_ITEM_NUMBER`.
 
-When a step fails after checkout, **Retry from** uses the same workspace. If implementation or diff preparation failed because a work item number was missing, enter the number and retry implementation. The job proceeds through any approval gates that follow.
+When a managed pipeline step fails, the job waits for a decision and can retry the failed step in the same workspace.
 
-## Returning to an earlier step
+## Revising earlier work
 
-An agent step can opt in to returning work to an earlier agent step:
-
-```yaml
-steps:
-  - name: implement
-    agent: implement
-  - name: review
-    agent: review
-    return_to: implement
-```
-
-The later agent requests a return with `darkm return "what must change" "why"` and ends its step. The earlier agent receives the feedback in `$DARKM_DIR/return-feedback.md`. DarkM then continues through the steps again, including any approval gates between them. Returns have no count limit; the pipeline timeout still applies.
+In the pipeline editor, connect an approval's changes outcome to the step that should revise the work. DarkM passes the feedback to that step and follows the pipeline again.
 
 ## Current limits
 

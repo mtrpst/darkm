@@ -18,10 +18,8 @@ class RecoveriesTest {
     private final ObjectMapper json = new ObjectMapper();
 
     @Test void investigatesNewFailuresOnceAndOldFailuresOnRequest() throws Exception {
-        Files.createDirectories(directory.resolve("factory/pipelines"));
         Files.writeString(directory.resolve("config.yaml"), "server: {factory: factory, local_workers: 0}\n");
         Files.writeString(directory.resolve("runner.yaml"), "slots: 0\n");
-        Files.writeString(directory.resolve("factory/pipelines/default.yaml"), "steps: [{name: work, run: echo done}]\n");
         DarkMConfig config = DarkMConfig.load(directory.resolve("config.yaml"), directory.resolve("runner.yaml"));
         try (Store store = new Store(directory.resolve("data.db")); Jobs jobs = new Jobs(store, config, directory.resolve("state"))) {
             String oldJob = "job_000000000001", oldRun = "run_000000000001";
@@ -52,10 +50,8 @@ class RecoveriesTest {
     }
 
     @Test void keepsInvestigationAcrossRestartAndReportsAChangedJob() throws Exception {
-        Files.createDirectories(directory.resolve("factory/pipelines"));
         Files.writeString(directory.resolve("config.yaml"), "server: {factory: factory, local_workers: 0}\n");
         Files.writeString(directory.resolve("runner.yaml"), "slots: 0\n");
-        Files.writeString(directory.resolve("factory/pipelines/default.yaml"), "steps: [{name: work, run: echo done}]\n");
         DarkMConfig config = DarkMConfig.load(directory.resolve("config.yaml"), directory.resolve("runner.yaml"));
         try (Store store = new Store(directory.resolve("data.db")); Jobs jobs = new Jobs(store, config, directory.resolve("state"))) {
             String job = "job_000000000003", run = "run_000000000003";

@@ -295,54 +295,27 @@ test("Settings: a new install opens on the overview, each page has a route, and 
   await act(async () => document.querySelector('[aria-label="Remove owner/web"]').click());
   await eventually(() => assert.match(document.querySelector(".empty").textContent, /No projects yet/));
 
-  // GitHub: the app, auto-merge and a warning for each unprotected branch.
+  // GitHub: the app and a warning for each unprotected branch.
   await go("#/settings/github");
   await eventually(() => assert.equal(heading(), "GitHub"));
   assert.equal(marked(), "GitHub");
   await eventually(() => assert.match(document.querySelector(".settings-facts")?.textContent || "", /darkmagent\[bot\]/));
   assert.match(document.querySelector(".page-sub").textContent, /1 repository needs a look/);
-  assert.match(document.querySelector(".settings-facts").textContent, /Auto-merge.*On/);
   assert.deepEqual([...document.querySelectorAll(".settings-row .pill")].map(pill => pill.textContent), ["Protected", "Not protected"]);
   assert.equal(document.querySelectorAll(".settings-warnings li").length, 2);
 
-  // Factory: #/settings/presets and #/settings/pipelines redirect cleanly to #/settings/factory; shows identity, edit locations, horizontal pipelines, extends/override badges, click-to-inspect scripts & prompts, grouped agents, linked automations, and read-only.
+  // Factory shows grouped agents and linked automations; managed pipelines have their own editor.
   await go("#/settings/presets");
   await eventually(() => assert.equal(window.location.hash, "#/settings/factory"));
   await eventually(() => assert.equal(heading(), "Factory"));
   assert.equal(marked(), "Factory");
-  await eventually(() => assert.deepEqual([...document.querySelectorAll('[aria-label="Steps of default"] .step-name')].map(name => name.textContent), ["checkout", "implement", "review"]));
-  assert.match(document.querySelector(".page-sub").textContent, /2 pipelines, 5 agents, and 2 automations\./);
-  assert.match(document.querySelector(".page-note").textContent, /factory\/factory\.yaml/);
+  await eventually(() => assert.equal(document.querySelectorAll('[aria-label="Reusable agents"] .agent-row').length, 2));
+  assert.match(document.querySelector(".page-sub").textContent, /5 agents and 2 automations\./);
+  assert.match(document.querySelector(".page-note").textContent, /Manage pipelines in DarkM/);
   const factoryDetails = document.querySelector('[aria-label="Factory details"]').textContent;
   assert.match(factoryDetails, /Identity.*gradientwork.*Engineering jobs for Gradientwork\./);
-  assert.match(factoryDetails, /Layout.*Single file.*factory\/factory\.yaml.*Schema v1/);
-  assert.match(factoryDetails, /Default pipeline.*default.*config\.yaml/);
-  assert.match(factoryDetails, /Edit locations.*factory\/factory\.yaml.*factory\/agents\/.*factory\/scripts\/.*factory\/automations\//);
-  assert.equal(document.querySelectorAll(".preset-pipeline").length, 2, "each pipeline renders a horizontal pipeline");
-  const neonCard = [...document.querySelectorAll(".preset-card")].find(card => card.textContent.includes("neon"));
-  assert.match(neonCard.querySelector(".preset-source").textContent, /factory\/factory\.yaml/);
-  assert.match(neonCard.textContent, /extends default/);
-  assert.match(neonCard.textContent, /Antigravity.*gemini-4-neon-high/);
-  assert.match(neonCard.querySelector(".preset-meta").textContent, /Automations.*triage.*App.*Manual.*owner\/api/);
-  assert.match(neonCard.querySelector('[aria-label="Steps of neon"]').textContent, /Shell.*checkout\.sh/);
-  assert.match(neonCard.querySelector('[aria-label="Steps of neon"]').textContent, /Agent.*overridden/);
-
-  // Clicking a shell step opens its command and script; clicking again closes it.
-  await act(async () => neonCard.querySelector('button[aria-label*="checkout"]').click());
-  assert.match(neonCard.querySelector(".step-inspector").textContent, /factory\/scripts\/checkout\.sh/);
-  assert.match(neonCard.querySelector(".step-inspector").textContent, /git clone repo/);
-  await act(async () => neonCard.querySelector('button[aria-label="Close step details"]').click());
-  assert.equal(neonCard.querySelector(".step-inspector"), null);
-
-  // Clicking an overridden script+agent step shows script, effective model, override indicator, front matter, and prompt.
-  await act(async () => neonCard.querySelector('button[aria-label*="review"]').click());
-  const reviewInspector = neonCard.querySelector(".step-inspector").textContent;
-  assert.match(reviewInspector, /factory\/scripts\/review\.sh/);
-  assert.match(reviewInspector, /factory\/agents\/review\.md/);
-  assert.match(reviewInspector, /Overridden/);
-  assert.match(reviewInspector, /harness: claude/);
-  assert.match(reviewInspector, /Review the diff carefully\./);
-
+  assert.match(factoryDetails, /Edit locations.*factory\/agents\/.*factory\/scripts\/.*factory\/automations\//);
+  assert.doesNotMatch(factoryDetails, /Default pipeline|factory\/pipelines/);
   // Agents list groups reusable roles, collapses duplicate prompts into one row, and collapses preset-specific & unused agents behind toggles.
   const reusableRows = [...document.querySelectorAll('[aria-label="Reusable agents"] .agent-row')];
   assert.equal(reusableRows.length, 2);
@@ -401,9 +374,9 @@ test("Settings: a new install opens on the overview, each page has a route, and 
   const warningText = document.querySelector(".factory-warning").textContent;
   assert.match(warningText, /3 factory files are out of date/);
   assert.match(warningText, /darkm factory upgrade/);
-  assert.match(warningText, /darkm reload/);
+  assert.match(warningText, /restart DarkM/);
   assert.doesNotMatch(warningText, /restart the control plane/);
-  assert.match(document.querySelector(".page-note").textContent, /darkm reload/);
+  assert.match(document.querySelector(".page-note").textContent, /restart DarkM/);
   assert.doesNotMatch(document.querySelector(".page-note").textContent, /restart the control plane/);
   assert.match(warningText, /agents\/publish\.md \(edited locally\)/);
   assert.match(warningText, /scripts\/publish\.sh/);
@@ -672,7 +645,7 @@ test("Settings: cold loads show layout-matched skeletons, cached tab switches re
   await eventually(() => assert.equal(heading(), "Factory"));
   assert.ok(document.querySelector(".settings-head .page-sub .skeleton-sub"));
   assert.match(document.querySelector(".settings-skeleton").textContent, /Loading factory/);
-  assert.equal(document.querySelectorAll(".settings-skeleton .preset-card").length, 2);
+  assert.equal(document.querySelectorAll(".settings-skeleton .skeleton-agent-row").length, 3);
 
   // Cold error state replaces the skeleton with role="alert" without leaving a loading status behind.
   failRoutes.set("/api/v1/settings/github", "github rate limit exceeded");
@@ -692,11 +665,10 @@ test("Settings: cold loads show layout-matched skeletons, cached tab switches re
   await eventually(() => assert.match(document.querySelector(".page-sub")?.textContent || "", /DarkM is ready to take jobs\./));
   await go("#/settings/github");
   await eventually(() => assert.match(document.querySelector(".settings-facts")?.textContent || "", /darkm-bot/));
-  assert.match(document.querySelector(".settings-facts").textContent, /Auto-merge.*Observe mode/);
   await go("#/settings/tokens");
   await eventually(() => assert.equal(document.querySelectorAll('[aria-label="Tokens"] .token-row').length, 1));
   await go("#/settings/factory");
-  await eventually(() => assert.equal(document.querySelectorAll(".preset-card").length, 1));
+  await eventually(() => assert.equal(document.querySelectorAll(".agent-row").length, 1));
 
   // Now hold requests again and switch between cached tabs: cached data renders immediately with no skeleton flash.
   holdRoutes = new Set(["/api/v1/setup", "/api/v1/settings/github", "/api/v1/settings/linear", "/api/v1/tokens", "/api/v1/factory"]);
@@ -742,7 +714,7 @@ test("Settings: cold loads show layout-matched skeletons, cached tab switches re
 
   await go("#/settings/factory");
   assert.equal(document.querySelector(".settings-skeleton"), null);
-  assert.equal(document.querySelectorAll(".preset-card").length, 1);
+  assert.equal(document.querySelectorAll(".agent-row").length, 1);
   assert.ok(document.querySelector('.settings-refresh[aria-label="Refreshing Factory"]'));
   await release("/api/v1/factory");
   await eventually(() => assert.equal(document.querySelector(".settings-refresh"), null));
@@ -754,7 +726,7 @@ test("Settings: cold loads show layout-matched skeletons, cached tab switches re
   await act(async () => document.querySelector("form button").click());
   await eventually(() => assert.equal(heading(), "Factory"));
   assert.ok(document.querySelector(".settings-skeleton"), "Factory cache was cleared on sign-out");
-  assert.equal(document.querySelector(".preset-card:not(.settings-skeleton .preset-card)"), null);
+  assert.equal(document.querySelector(".agent-row"), null);
 
   await go("#/settings/overview");
   await eventually(() => assert.equal(heading(), "Overview"));
@@ -950,7 +922,7 @@ test("Settings: mutations on cached Projects and Tokens tabs are not overwritten
   await eventually(() => assert.match(document.querySelector(".setup-projects").textContent, /owner\/mobile/));
 });
 
-test("Settings surfaces gate/trigger presets, inputs/on_merge/runs_on, GitHub Issues status, and reload copy", { timeout: 30000 }, async context => {
+test("Settings shows GitHub Issues status and links to managed pipelines", { timeout: 30000 }, async context => {
   const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/#/settings/overview" });
   const previous = new Map();
   for (const name of ["window", "document", "navigator", "localStorage", "Event", "MouseEvent", "HTMLElement", "getComputedStyle", "fetch", "IS_REACT_ACT_ENVIRONMENT"]) {
@@ -1119,57 +1091,18 @@ test("Settings surfaces gate/trigger presets, inputs/on_merge/runs_on, GitHub Is
   await eventually(() => assert.match(issuesSection(), /GitHub Issues.*Off/));
   assert.match(issuesSection(), /GitHub Issues triggers are not supported yet/);
 
-  // Settings → Factory (reached via legacy #/settings/pipelines) displays directory layout, exact preset edit path, gate, trigger, inputs, on_merge, runs_on, empty agents/automations states, and reload copy.
+  // Factory keeps agent and automation management separate from pipelines.
   await go("#/settings/pipelines");
   await eventually(() => assert.equal(window.location.hash, "#/settings/factory"));
   await eventually(() => assert.equal(heading(), "Factory"));
-  await eventually(() => assert.ok(document.querySelector(".preset-card")));
-  assert.match(document.querySelector('[aria-label="Factory details"]').textContent, /Layout.*Directory.*factory\/pipelines\/ and factory\/presets\//);
-  const card = document.querySelector(".preset-card");
-  assert.match(card.querySelector(".preset-source").textContent, /factory\/presets\/release\.yaml/);
+  await eventually(() => assert.match(document.querySelector(".page-note")?.textContent || "", /Manage pipelines in DarkM/));
+  assert.equal(document.querySelector(".preset-card"), null);
   assert.match(document.querySelector('[aria-labelledby="agents-title"] .empty').textContent, /No agents\./);
-  assert.match(document.querySelector('[aria-labelledby="automations-title"] .empty').textContent, /No automations linked to this factory yet\./);
+  assert.match(document.querySelector('[aria-labelledby="automations-title"] .empty').textContent, /No automations linked/);
 
-  // Header shows runs_on runner labels.
-  assert.match(card.querySelector(".preset-runs-on").textContent, /Runs on.*macos.*release/);
-
-  // Metadata displays inputs (required, default, optional) and on_merge (pipeline + sorted vars).
-  const metaText = card.querySelector(".preset-meta").textContent;
-  assert.match(metaText, /Inputs/);
-  assert.match(metaText, /version.*Required.*Release tag to build/);
-  assert.match(metaText, /channel.*default stable.*Target channel/);
-  assert.match(metaText, /notes.*optional/);
-  assert.match(metaText, /On merge.*notify.*channel=releases.*env=prod/);
-
-  // Pipeline nodes classify gate and trigger accurately (never as Shell).
-  const gateNode = card.querySelector('li[data-kind="gate"]');
-  assert.ok(gateNode, "gate step has data-kind=gate");
-  assert.match(gateNode.textContent, /approve-prod.*Gate · 24h.*Promote to production\?/);
-  assert.doesNotMatch(gateNode.textContent, /Shell/);
-
-  const triggerNode = card.querySelector('li[data-kind="trigger"]');
-  assert.ok(triggerNode, "trigger step has data-kind=trigger");
-  assert.match(triggerNode.textContent, /deploy-staging.*Trigger.*→ deploy/);
-  assert.doesNotMatch(triggerNode.textContent, /Shell/);
-
-  // Clicking the gate step opens StepInspector with message, timeout, and details file.
-  await act(async () => gateNode.querySelector("button").click());
-  const gateInspector = card.querySelector(".step-inspector").textContent;
-  assert.match(gateInspector, /approve-prod.*Gate.*Timeout 24h/);
-  assert.match(gateInspector, /Gate message.*Promote to production\?/);
-  assert.match(gateInspector, /Details file.*smoke\.md/);
-  assert.doesNotMatch(gateInspector, /No command or script details available/);
-
-  // Clicking the trigger step opens StepInspector with target pipeline and sorted variables.
-  await act(async () => triggerNode.querySelector("button").click());
-  const triggerInspector = card.querySelector(".step-inspector").textContent;
-  assert.match(triggerInspector, /deploy-staging.*Trigger/);
-  assert.match(triggerInspector, /Target pipeline.*deploy/);
-  assert.match(triggerInspector, /Variables.*env.*staging.*region.*us-east/);
-  assert.doesNotMatch(triggerInspector, /No command or script details available/);
 });
 
-test("FactoryPage renders layout-appropriate empty states for consolidated and directory layouts", { timeout: 30000 }, async context => {
+test("FactoryPage links to managed pipelines and shows empty agent and automation states", { timeout: 30000 }, async context => {
   const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/#/settings/factory" });
   const previous = new Map();
   for (const name of ["window", "document", "navigator", "localStorage", "Event", "MouseEvent", "HTMLElement", "getComputedStyle", "fetch", "IS_REACT_ACT_ENVIRONMENT"]) {
@@ -1216,7 +1149,7 @@ test("FactoryPage renders layout-appropriate empty states for consolidated and d
   root = (await server.ssrLoadModule("/src/main.jsx")).appRoot;
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-  await eventually(() => assert.match(document.querySelector('[aria-labelledby="pipelines-title"] .empty')?.textContent || "", /pipelines:.*factory\/factory\.yaml/));
+  await eventually(() => assert.ok(document.querySelector('a[href="#/pipelines"]')));
   assert.match(document.querySelector('[aria-labelledby="agents-title"] .empty').textContent, /factory\/agents\//);
   assert.match(document.querySelector('[aria-labelledby="automations-title"] .empty').textContent, /factory\/automations\//);
   assert.equal(document.querySelector(".settings-body form, .settings-body input, .settings-body textarea"), null);
@@ -1231,7 +1164,7 @@ test("FactoryPage renders layout-appropriate empty states for consolidated and d
     window.location.hash = "#/settings/factory";
     window.dispatchEvent(new window.HashChangeEvent("hashchange"));
   });
-  await eventually(() => assert.match(document.querySelector('[aria-labelledby="pipelines-title"] .empty')?.textContent || "", /Add a YAML file under factory\/pipelines\//));
+  await eventually(() => assert.match(document.querySelector(".page-note")?.textContent || "", /Manage pipelines in DarkM/));
 });
 
 async function type(selector, value) {

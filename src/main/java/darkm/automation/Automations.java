@@ -83,13 +83,13 @@ public final class Automations implements AutoCloseable {
         return null;
     }
 
-    private ObjectNode validate(String name, JsonNode body) {
+    private ObjectNode validate(String name, JsonNode body) throws Exception {
         if (!name.matches("[A-Za-z0-9][A-Za-z0-9_-]*")) throw new IllegalArgumentException("Invalid automation name");
         String repo = body.path("repo").asText().trim();
         String pipeline = body.path("pipeline").asText(body.path("preset").asText()).trim();
         String prompt = body.path("prompt").asText().trim();
         if (repo.isEmpty() || pipeline.isEmpty() || prompt.isEmpty()) throw new IllegalArgumentException("Repository, pipeline and prompt are required");
-        if (factory.pipeline(pipeline) == null) throw new IllegalArgumentException("Unknown pipeline: " + pipeline);
+        if (!published(pipeline)) throw new IllegalArgumentException("Pipeline is not published or no longer exists: " + pipeline);
         String harness = body.path("harness").asText().trim();
         if (!harness.isEmpty() && !harness.equals("codex")) throw new IllegalArgumentException("Only Codex is supported");
         String schedule = body.path("schedule").asText().trim();
@@ -120,10 +120,28 @@ public final class Automations implements AutoCloseable {
     private ObjectNode status(ObjectNode item) throws Exception {
         String pipeline = item.path("pipeline").asText(item.path("preset").asText());
         item.put("pipeline", pipeline).put("preset", pipeline).put("agent", pipeline);
+        item.remove("pipeline_error");
+        JsonNode definition = publishedDefinition(pipeline);
+        boolean available = definition != null;
+        item.remove("pipeline_display_name");
+        if (available && !definition.path("name").asText().isBlank()) item.put("pipeline_display_name", definition.path("name").asText());
+        if (!available) item.put("pipeline_error", "Pipeline is not published or no longer exists: " + pipeline);
         ObjectNode latest = latestJob(item.path("name").asText());
         if (latest != null) item.set("last_ticket", latest);
-        if (!item.path("schedule").asText().isBlank()) item.put("next_due", nextDue(item).toString());
+        if (available && !item.path("schedule").asText().isBlank()) item.put("next_due", nextDue(item).toString());
         return item;
+    }
+
+    private boolean published(String id) throws Exception {
+        return publishedDefinition(id) != null;
+    }
+
+    private JsonNode publishedDefinition(String id) throws Exception {
+        ObjectNode item = store.get("pipeline_draft", id);
+        if (item == null) return null;
+        int version = item.path("publishedVersion").asInt();
+        JsonNode definition = item.path("versions").path(version - 1).path("definition");
+        return version > 0 && definition.isObject() ? definition : null;
     }
 
     private Instant nextDue(ObjectNode item) throws Exception {
@@ -151,7 +169,7 @@ public final class Automations implements AutoCloseable {
         return new Cron(item.path("schedule").asText(), timezone.isBlank() ? "UTC" : timezone);
     }
 
-    private ObjectNode request(ObjectNode saved, JsonNode overrides, String key, boolean scheduled) {
+    private ObjectNode request(ObjectNode saved, JsonNode overrides, String key, boolean scheduled) throws Exception {
         ObjectNode values = saved.deepCopy();
         if (overrides != null && overrides.isObject()) {
             if (overrides.has("prompt") && overrides.path("prompt").asText().isBlank()) throw new IllegalArgumentException("Prompt cannot be empty");
@@ -190,6 +208,8 @@ public final class Automations implements AutoCloseable {
             for (ObjectNode item : all()) {
                 try {
                     if (item.path("schedule").asText().isBlank()) continue;
+                    String pipeline = item.path("pipeline").asText(item.path("preset").asText());
+                    if (!published(pipeline)) continue;
                     Instant due = nextDue(item);
                     if (due.isAfter(Instant.now())) continue;
                     String name = item.path("name").asText();

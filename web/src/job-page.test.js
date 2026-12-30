@@ -417,57 +417,7 @@ test("JobView shows the Merge gate panel for low, medium, and high verdicts and 
   assert.doesNotMatch(absent, /class="risk-badge"/);
 });
 
-test("failed jobs past checkout with a checkpoint show Retry from <step> alongside Run again", { timeout: 30000 }, async context => {
-  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom", logLevel: "silent" });
-  context.after(() => server.close());
-  const { JobView, resumableStep } = await server.ssrLoadModule("/src/job-page.jsx");
-  const page = detail => renderToStaticMarkup(React.createElement(JobView, { detail }));
-  const presetSteps = [{ name: "checkout", agents: [] }, { name: "implement", agents: [] }, { name: "review", agents: [] }, { name: "publish", agents: [] }];
-
-  const failedAtReview = page({
-    ticket: { ...ticket, state: "failed" },
-    steps: presetSteps,
-    runs: [{
-      id: "run_1",
-      status: "failed",
-      failed_step: "review",
-      checkpoint: true,
-      started_at: now,
-      ended_at: now,
-      stages: [
-        { name: "checkout", state: "succeeded" },
-        { name: "implement", state: "succeeded" },
-        { name: "review", state: "failed", error: "exit 1" },
-        { name: "publish", state: "skipped" },
-      ],
-    }],
-  });
-  assert.match(failedAtReview, />Retry from review<\/button>/);
-  assert.match(failedAtReview, />Run again<\/button>/);
-
-  // Checkout failure or missing checkpoint must not show Retry from <step>.
-  const failedAtCheckout = page({
-    ticket: { ...ticket, state: "failed" },
-    steps: presetSteps,
-    runs: [{ id: "run_1", status: "failed", failed_step: "checkout", checkpoint: true, started_at: now, ended_at: now }],
-  });
-  assert.doesNotMatch(failedAtCheckout, /Retry from/);
-  assert.match(failedAtCheckout, />Run again<\/button>/);
-
-  const noCheckpoint = page({
-    ticket: { ...ticket, state: "failed" },
-    steps: presetSteps,
-    runs: [{ id: "run_1", status: "failed", failed_step: "review", checkpoint: false, started_at: now, ended_at: now }],
-  });
-  assert.doesNotMatch(noCheckpoint, /Retry from/);
-  assert.match(noCheckpoint, />Run again<\/button>/);
-
-  // Non-failed jobs never offer Retry from <step>.
-  assert.equal(resumableStep("done", { failed_step: "review", checkpoint: true }, presetSteps), "");
-  assert.equal(resumableStep("failed", { failed_step: "publish", checkpoint: true }, presetSteps), "publish");
-});
-
-test("clicking Retry from <step> posts from_step to /rerun and refreshes", { timeout: 30000 }, async context => {
+test("Run again restarts the job without a from-step option", { timeout: 30000 }, async context => {
   const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/#/jobs/t_1" });
   const previous = new Map();
   for (const name of ["window", "document", "navigator", "HTMLElement", "MouseEvent", "fetch", "IS_REACT_ACT_ENVIRONMENT"]) {
@@ -501,38 +451,18 @@ test("clicking Retry from <step> posts from_step to /rerun and refreshes", { tim
     ticket: { ...ticket, state: "failed" },
     steps: [{ name: "checkout", agents: [] }, { name: "implement", agents: [] }, { name: "prepare-diff", agents: [] }],
     runs: [{ id: "run_1", status: "failed", failed_step: "prepare-diff", started_at: now, ended_at: now }],
-    retry_from_step: "prepare-diff",
-    retry_implementation_step: "implement",
   };
   await act(async () => root.render(React.createElement(JobView, { detail, onChange: () => { refreshed++; } })));
 
-  const retryButton = [...document.querySelectorAll(".job-actions button")].find(button => button.textContent.includes("Retry from prepare-diff"));
-  assert.ok(retryButton, "expected Retry from prepare-diff button");
-  await act(async () => retryButton.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true })));
-  const rerunCall = calls.find(call => call.url === "/api/v1/tickets/t_1/rerun" && call.method === "POST");
-  assert.ok(rerunCall, `calls = ${JSON.stringify(calls)}`);
-  assert.deepEqual(JSON.parse(rerunCall.body), { from_step: "prepare-diff" });
-  assert.equal(refreshed, 1);
-
+  assert.equal(document.querySelector("#retry-work-item"), null);
+  assert.doesNotMatch(document.querySelector(".job-actions").textContent, /Retry from/);
   const fullButton = [...document.querySelectorAll(".job-actions button")].find(button => button.textContent.includes("Run again"));
   assert.ok(fullButton, "expected Run again button");
   await act(async () => fullButton.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true })));
-  const fullCall = calls.filter(call => call.url === "/api/v1/tickets/t_1/rerun" && call.method === "POST")[1];
+  const fullCall = calls.find(call => call.url === "/api/v1/tickets/t_1/rerun" && call.method === "POST");
   assert.equal(fullCall.body, undefined, "Run again must send no body");
 
-  const workItem = document.querySelector("#retry-work-item");
-  const form = workItem.closest("form");
-  const retryImplementation = form.querySelector("button");
-  assert.equal(retryImplementation.disabled, true);
-  const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set;
-  await act(async () => {
-    setter.call(workItem, "42");
-    workItem.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-  });
-  assert.equal(retryImplementation.disabled, false);
-  await act(async () => form.dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true })));
-  const implementationCall = calls.filter(call => call.url.endsWith("/rerun"))[2];
-  assert.deepEqual(JSON.parse(implementationCall.body), { from_step: "implement", work_item_number: "42" });
+  assert.equal(refreshed, 1);
 });
 
 test("JobView displays non-empty job inputs under job facts and omits empty ones", { timeout: 30000 }, async context => {

@@ -52,16 +52,4 @@ class PipelineLibraryTest {
         }
     }
 
-    @Test void developmentDraftIsSeededOnlyOnceAndCanBePublished() throws Exception {
-        try (Store store = new Store(temp.resolve("darkm.db"))) {
-            PipelineLibrary library = new PipelineLibrary(store);
-            library.seedExample();
-            ObjectNode draft = (ObjectNode) library.get("pipeline_development").path("draft");
-            draft.put("name", "My workflow");
-            library.save("pipeline_development", draft);
-            library.seedExample();
-            assertEquals("My workflow", library.get("pipeline_development").path("draft").path("name").asText());
-            assertEquals(1, library.publish("pipeline_development").path("publishedVersion").asInt());
-        }
-    }
 }

@@ -5,7 +5,6 @@ import java.io.InputStreamReader;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
@@ -21,16 +20,12 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /** Executes jobs locally; the caller owns persistence and the run lifecycle. */
 public final class LocalWorkers implements AutoCloseable {
-    public record Step(String name, String run, String agent, String gateMessage,
-                       String gateDetails, long timeoutMillis, long idleTimeoutMillis, String model, String returnTo) {
-        public Step(String name, String run, String agent, String gateMessage, String gateDetails, long timeoutMillis) {
-            this(name, run, agent, gateMessage, gateDetails, timeoutMillis, 0, null, null);
+    public record Step(String name, String run, String agent, long timeoutMillis, long idleTimeoutMillis, String model) {
+        public Step(String name, String run, String agent, long timeoutMillis) {
+            this(name, run, agent, timeoutMillis, 0, null);
         }
-        public Step(String name, String run, String agent, String gateMessage, String gateDetails, long timeoutMillis, long idleTimeoutMillis) {
-            this(name, run, agent, gateMessage, gateDetails, timeoutMillis, idleTimeoutMillis, null, null);
-        }
-        public Step(String name, String run, String agent, String gateMessage, String gateDetails, long timeoutMillis, long idleTimeoutMillis, String model) {
-            this(name, run, agent, gateMessage, gateDetails, timeoutMillis, idleTimeoutMillis, model, null);
+        public Step(String name, String run, String agent, long timeoutMillis, long idleTimeoutMillis) {
+            this(name, run, agent, timeoutMillis, idleTimeoutMillis, null);
         }
     }
     public record Agent(String prompt, String model, String command) {}
@@ -45,8 +40,6 @@ public final class LocalWorkers implements AutoCloseable {
     public interface Listener {
         void stepStarted(String id, int index, String name);
         void output(String id, String line);
-        default void returned(String id, String from, String to, String feedback) {}
-        void waiting(String id, int index, String message, String details);
         void finished(String id, String status, String message);
     }
 
@@ -102,35 +95,22 @@ public final class LocalWorkers implements AutoCloseable {
     private void execute(Run run, ActiveRun current) {
         String status = "completed";
         String message = "";
-        boolean waiting = false;
         long startTime = System.nanoTime();
         try {
             Files.createDirectories(run.workspace());
             Files.createDirectories(run.controlDirectory());
             prepareAgentCommands(run);
-            Path request = run.controlDirectory().resolve("return-request.md");
-            Path feedback = run.controlDirectory().resolve("return-feedback.md");
-            String feedbackTarget = "";
             for (int i = run.startIndex(); i < run.steps().size(); i++) {
                 if (current.cancelled) { status = "cancelled"; break; }
                 long remaining = run.timeoutMillis() > 0 ? run.timeoutMillis() - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startTime) : Long.MAX_VALUE;
                 if (remaining <= 0) { status = "timed_out"; message = "Run timed out"; break; }
                 Step step = run.steps().get(i);
                 listener.stepStarted(run.id(), i, step.name());
-                if (step.gateMessage() != null) {
-                    String details = gateDetails(run.controlDirectory(), step.gateDetails());
-                    // Release the worker before approval; the caller keeps the workspace for resume.
-                    active.remove(run.id(), current);
-                    waiting = true;
-                    listener.waiting(run.id(), i, step.gateMessage(), details);
-                    break;
-                }
                 String command = step.agent() != null && !step.agent().isBlank()
                         ? "darkm agent " + shellQuote(step.agent()) : step.run();
                 if (command == null || command.isBlank()) throw new IOException("step has no command: " + step.name());
-                Files.deleteIfExists(request);
                 long stepLimit = step.timeoutMillis() > 0 ? Math.min(step.timeoutMillis(), remaining) : remaining;
-                CommandResult result = runCommand(run, current, command, stepLimit, step.idleTimeoutMillis(), step.agent() != null && !step.agent().isBlank(), step.model(), step.returnTo());
+                CommandResult result = runCommand(run, current, command, stepLimit, step.idleTimeoutMillis(), step.agent() != null && !step.agent().isBlank(), step.model());
                 if (current.cancelled) { status = "cancelled"; break; }
                 if (result.timedOut()) { status = "timed_out"; message = "Step " + step.name() + " timed out"; break; }
                 if (result.exitCode() != 0) {
@@ -138,30 +118,17 @@ public final class LocalWorkers implements AutoCloseable {
                     message = "Step " + step.name() + " failed with exit code " + result.exitCode();
                     break;
                 }
-                if (step.name().equals(feedbackTarget)) { Files.deleteIfExists(feedback); feedbackTarget = ""; }
-                if (Files.exists(request)) {
-                    if (step.returnTo() == null || step.returnTo().isBlank()) throw new IOException("Return is not configured for " + step.name());
-                    String text = Files.readString(request).trim();
-                    if (text.isBlank() || Files.size(request) > 65536) throw new IOException("Return feedback is empty or too large");
-                    int target = -1;
-                    for (int j = 0; j < i; j++) if (run.steps().get(j).name().equals(step.returnTo())) target = j;
-                    if (target < 0) throw new IOException("Return target is not an earlier step");
-                    Files.move(request, feedback, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                    listener.returned(run.id(), step.name(), step.returnTo(), text);
-                    feedbackTarget = step.returnTo();
-                    i = target - 1;
-                }
             }
         } catch (Exception e) {
             status = current.cancelled ? "cancelled" : "failed";
             message = e.getMessage() == null ? e.toString() : e.getMessage();
         } finally {
             active.remove(run.id(), current);
-            if (!waiting) listener.finished(run.id(), status, message);
+            listener.finished(run.id(), status, message);
         }
     }
 
-    private CommandResult runCommand(Run run, ActiveRun current, String command, long timeoutMillis, long idleTimeoutMillis, boolean codex, String model, String returnTo) throws Exception {
+    private CommandResult runCommand(Run run, ActiveRun current, String command, long timeoutMillis, long idleTimeoutMillis, boolean codex, String model) throws Exception {
         ProcessBuilder builder = new ProcessBuilder("/bin/sh", "-c", command);
         builder.directory(run.workspace().toFile()).redirectErrorStream(true);
         Map<String, String> env = builder.environment();
@@ -174,7 +141,6 @@ public final class LocalWorkers implements AutoCloseable {
         env.put("PATH", run.controlDirectory().resolve("scripts") + ":" + run.controlDirectory().resolve("bin") + ":" + path);
         env.put("DARKM_DIR", run.controlDirectory().toAbsolutePath().toString());
         env.put("DARKM_WORKSPACE", run.workspace().toAbsolutePath().normalize().toString());
-        if (returnTo != null && !returnTo.isBlank()) env.put("DARKM_RETURN_TO", returnTo);
         if (model != null && !model.isBlank()) env.put("DARKM_STEP_MODEL", model);
         Process process = builder.start();
         current.process = process;
@@ -232,20 +198,6 @@ public final class LocalWorkers implements AutoCloseable {
         process.destroyForcibly();
     }
 
-    private static String gateDetails(Path control, String filename) throws IOException {
-        if (filename == null || filename.isBlank()) return "";
-        Path name = Path.of(filename);
-        if (name.isAbsolute() || name.getNameCount() != 1 || filename.equals("..")) {
-            throw new IOException("invalid gate details filename: " + filename);
-        }
-        Path file = control.resolve(name);
-        if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) return "";
-        if (Files.isSymbolicLink(file) || !Files.isRegularFile(file) || Files.size(file) > 65536) {
-            throw new IOException("invalid gate details file: " + filename);
-        }
-        return Files.readString(file);
-    }
-
     private static void prepareAgentCommands(Run run) throws IOException {
         Path agents = run.controlDirectory().resolve("darkm-agents");
         Path bin = run.controlDirectory().resolve("bin");
@@ -274,12 +226,11 @@ public final class LocalWorkers implements AutoCloseable {
                     + "  esac\nfi\n"
                     + "export DARKM_AGENT_STATUS_FILE=\"$DARKM_DIR/agent-status\"\nrm -f \"$DARKM_AGENT_STATUS_FILE\"\nmodel=${DARKM_STEP_MODEL:-}\nif [ -z \"$model\" ]; then model=" + shellQuote(agent.model() == null ? "" : agent.model()) + "; fi\nset -- -c \"model_reasoning_effort=\\\"${DARKM_REASONING_EFFORT:-xhigh}\\\"\"\nif [ -n \"$model\" ]; then set -- --model \"$model\" \"$@\"; fi\n{ printf 'You are working in a clone of %s on branch %s.\\nThe control directory is %s. Files named below without a path are there.\\n\\n' \"$DARKM_REPO\" \"$DARKM_BRANCH\" \"$DARKM_DIR\"; "
                     + "if [ -f \"$DARKM_DIR/prompts/rules.md\" ]; then cat \"$DARKM_DIR/prompts/rules.md\"; printf '\\n\\n'; fi; cat " + shellQuote(prompt.toAbsolutePath().toString())
-                    + "; if [ -f \"$DARKM_DIR/return-feedback.md\" ]; then printf '\\n\\n# Feedback from a later step\\n\\n'; cat \"$DARKM_DIR/return-feedback.md\"; fi; "
-                    + "if [ -n \"${DARKM_RETURN_TO:-}\" ]; then printf '\\n\\nWhen earlier work needs a material revision, run darkm return with two arguments: what must change and why; then stop this step. Do not return for task size or ordinary decisions.\\n'; fi; "
-                    + "printf '\\n\\nWhen your assigned step is complete, write completed to $DARKM_AGENT_STATUS_FILE. If you cannot complete it, write blocked instead. Do not write completed when work is blocked or unfinished. If you use darkm return, it records the return status for you.\\n'; "
+                    + "; "
+                    + "printf '\\n\\nWhen your assigned step is complete, write completed to $DARKM_AGENT_STATUS_FILE. If you cannot complete it, write blocked instead. Do not write completed when work is blocked or unfinished.\\n'; "
                     + "printf '\\n\\n# The task\\n\\n%s' \"${DARKM_PROMPT:-}\"; } | " + String.join(" ", args) + "\n"
                     + "status=$(cat \"$DARKM_AGENT_STATUS_FILE\" 2>/dev/null || true)\n"
-                    + "case \"$status\" in completed) ;; returned) [ -f \"$DARKM_DIR/return-request.md\" ] || { echo 'Agent returned without a return request' >&2; exit 1; } ;; blocked) echo 'Agent reported that work is blocked' >&2; exit 1 ;; *) echo 'Agent did not report completed or blocked' >&2; exit 1 ;; esac\n";
+                    + "case \"$status\" in completed) ;; blocked) echo 'Agent reported that work is blocked' >&2; exit 1 ;; *) echo 'Agent did not report completed or blocked' >&2; exit 1 ;; esac\n";
             writeExecutable(agents.resolve(name), script);
         }
         String javaExec = Path.of(System.getProperty("java.home"), "bin", "java").toString();
@@ -292,13 +243,6 @@ public final class LocalWorkers implements AutoCloseable {
                 case "$1" in
                   agent) shift; name="$1"; case "$name" in ''|*[!a-zA-Z0-9_-]*) echo 'Invalid agent name' >&2; exit 1;; esac; exec "$DARKM_DIR/darkm-agents/$name" ;;
                   push) if [ "$DARKM_PROVIDER" = "azure_devops" ]; then exec azure-git push -u origin HEAD; else exec git push -u origin HEAD; fi ;;
-                  return)
-                    [ -n "${DARKM_RETURN_TO:-}" ] || { echo 'Return is not configured for this step' >&2; exit 1; }
-                    [ "$#" -eq 3 ] && [ -n "$2" ] && [ -n "$3" ] || { echo 'Usage: darkm return "what must change" "why"' >&2; exit 1; }
-                    case "$2" in *[![:space:]]*) ;; *) echo 'Describe what must change' >&2; exit 1 ;; esac
-                    case "$3" in *[![:space:]]*) ;; *) echo 'Explain why it must change' >&2; exit 1 ;; esac
-                    printf 'What must change: %%s\\nWhy: %%s\\n' "$2" "$3" > "$DARKM_DIR/return-request.md"
-                    [ -z "${DARKM_AGENT_STATUS_FILE:-}" ] || printf returned > "$DARKM_AGENT_STATUS_FILE" ;;
                   merge|gate|verdict|pr) %s ;;
                   *) echo "darkm $1 is not yet supported by the Java worker" >&2; exit 1 ;;
                 esac

@@ -189,7 +189,7 @@ test("AccountPage and TeamPage expose row-specific aria-labels and dismissible i
   assert.equal(document.querySelector(".team-invite-banner"), null);
 });
 
-test("TokensPage wires #token-name validation aria attributes and StepInspector closes on Escape", { timeout: 30000 }, async context => {
+test("TokensPage wires validation attributes and factory agents expose their expanded state", { timeout: 30000 }, async context => {
   const env = await setupDOM(context, {
     url: "http://localhost/#/settings/tokens",
     fetchImpl: async url => {
@@ -201,7 +201,7 @@ test("TokensPage wires #token-name validation aria attributes and StepInspector 
           default_pipeline: "ship",
           edit_locations: { pipelines: "factory/factory.yaml", agents: "factory/agents/", scripts: "factory/scripts/", automations: "factory/automations/", default_pipeline: "config.yaml" },
           pipelines: [{ name: "ship", description: "Ship pipeline", source: "factory/factory.yaml", steps: [{ name: "code", run: "echo hi", scripts: [{ path: "scripts/code.sh", content: "echo hi\n" }], agents: [] }] }],
-          agents: [],
+          agents: [{ name: "review", harness: "codex", prompt: "Review" }],
           automations: [],
         });
       }
@@ -229,15 +229,13 @@ test("TokensPage wires #token-name validation aria attributes and StepInspector 
 
   await act(async () => { root.render(React.createElement(PipelinesPage, { onSignedOut: () => {} })); });
   await eventually(() => {
-    assert.ok(document.querySelector(".preset-pipeline-node"));
+    assert.ok(document.querySelector(".agent-row-toggle"));
   });
-  await act(async () => { document.querySelector(".preset-pipeline-node").click(); });
-  assert.ok(document.querySelector(".step-inspector"));
-
-  await act(async () => {
-    window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  });
-  assert.equal(document.querySelector(".step-inspector"), null);
+  const toggle = document.querySelector(".agent-row-toggle");
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  await act(async () => { toggle.click(); });
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  assert.ok(document.querySelector(".agent-inspector"));
 });
 
 test("AutomationEditorDialog traps Tab focus and restores focus to trigger on close", { timeout: 30000 }, async context => {

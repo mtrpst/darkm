@@ -1,14 +1,12 @@
 import React, { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowUpRight, Ban, Check, ChevronRight, CircleAlert, CircleDashed, CirclePause, Copy, Download, LoaderCircle, Minus, Play, RotateCcw, ShieldAlert, ShieldCheck, Trash2, X, Zap } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Ban, Check, ChevronRight, CircleAlert, CircleDashed, CirclePause, Copy, Download, LoaderCircle, Minus, RotateCcw, ShieldAlert, ShieldCheck, Trash2, X, Zap } from "lucide-react";
 import { copyText } from "@/lib/clipboard";
 import { api, SignedOutError } from "./api.js";
-import { ReturnPaths } from "./return-paths.jsx";
 import { AgentBadges } from "./agent-badge.jsx";
 import { RetryAsNewJob } from "./retry-job.jsx";
 import { harnessList, labelList, waitingForRunner } from "./agents.js";
 import { State, relativeTime, useNow } from "./display.jsx";
 import { failureReason, formatDuration, isFinished, jobState, linkParts, mergeGate, noPullRequest, prLink, prState, sourceLink, sourceLinkText, stateLabels } from "./jobs.js";
-import { validWorkItemNumber, workItemPattern } from "./new-job.js";
 import { RiskBadge } from "./risk-badge.jsx";
 import { jobHref } from "./routes.js";
 import { Source } from "./source-mark.jsx";
@@ -154,13 +152,13 @@ function stepStatusText(step, now, fallbackToWord = false) {
 // Pipeline draws the pipeline's steps left to right, joined in the order they
 // run. Each node shows how far the latest attempt got. Choosing one opens its
 // output below.
-function Pipeline({ nodes, returnSteps = [], onChoose, now = Date.now(), compact = false, ariaLabel = "Pipeline" }) {
+function Pipeline({ nodes, onChoose, now = Date.now(), compact = false, ariaLabel = "Pipeline" }) {
   return <section className={compact ? "pipeline pipeline-compact" : "pipeline"} aria-label={ariaLabel}>
-    <ReturnPaths steps={returnSteps}><ol>{nodes.map((step, index) => {
+    <ol>{nodes.map((step, index) => {
       const [Icon, tone] = stepIcons[step.state] || stepIcons.unknown;
       const empty = !onChoose || (!step.output && !step.error);
       const meta = stepStatusText(step, now, true);
-      return <li key={step.name} data-state={step.state} data-return-step={returnSteps.some(item => item.return_to) ? step.name : undefined}>
+      return <li key={step.name} data-state={step.state}>
         {index > 0 && <span className="pipeline-edge" aria-hidden="true" />}
         <button type="button" className="pipeline-node" disabled={empty} onClick={onChoose ? () => onChoose(step.name) : undefined} aria-label={`${step.name}: ${stateWords[step.state] || step.state}`}>
           <Icon className={`size-4 shrink-0 ${tone}`} aria-hidden="true" />
@@ -169,7 +167,7 @@ function Pipeline({ nodes, returnSteps = [], onChoose, now = Date.now(), compact
           {!compact && <AgentBadges agents={step.agents} step={step.name} compact className="pipeline-agents" />}
         </button>
       </li>;
-    })}</ol></ReturnPaths>
+    })}</ol>
   </section>;
 }
 
@@ -381,7 +379,7 @@ function Run({ runs, number, presetSteps, waitingFor, waitingForLabels = [], hel
       ? <p className="run-now" aria-live="polite"><span className="run-now-step">{current.name}</span>{action || "Working"}</p>
       : stitched.activeRestore && <p className="run-now" aria-live="polite"><span className="run-now-step">restore</span>Restoring workspace</p>}
     {error && <ErrorBanner message={error} />}
-    {nodes.length > 0 && <Pipeline nodes={nodes} returnSteps={presetSteps} onChoose={choose} now={now} />}
+    {nodes.length > 0 && <Pipeline nodes={nodes} onChoose={choose} now={now} />}
     {stitched.orphanRestores?.map(restore => <WorkspaceRestore key={restore.run_id} restore={restore} now={now} />)}
     {list.length > 0
       ? <ol className="steps">{list.map(step => <Step key={step.name} step={step} chosen={chosen.name === step.name ? chosen.times : 0} now={now} eventsLoaded={loaded} />)}</ol>
@@ -410,74 +408,26 @@ function History({ entries }) {
   </section>;
 }
 
-// resumableStep returns the failed step name when a failed job's latest run
-// failed past checkout and persisted a workspace checkpoint.
-export function resumableStep(state, latestRun, presetSteps = []) {
-  if (state !== "failed" || !latestRun || !latestRun.checkpoint) return "";
-  const stages = latestRun.stages || [];
-  const step = latestRun.failed_step || stages.find(stage => stage.state === "failed" || stage.state === "timed_out")?.name || "";
-  if (!step || step === "checkout") return "";
-  const ordered = presetSteps.length
-    ? presetSteps.map(entry => typeof entry === "string" ? entry : entry.name)
-    : stages.map(stage => stage.name);
-  if (ordered.length > 0) {
-    const index = ordered.indexOf(step);
-    const checkoutIndex = ordered.indexOf("checkout");
-    if (index <= 0) return "";
-    if (checkoutIndex >= 0 && index <= checkoutIndex) return "";
-  }
-  return step;
-}
-
-// RunAgain starts the pipeline again from its first step, or resumes from a
-// failed step when a saved checkpoint is available.
-function RunAgain({ ticketID, fromStep = "", implementationStep = "", onDone, onSignedOut }) {
-  const [busy, setBusy] = useState("");
+// RunAgain starts the pipeline again from its first step.
+function RunAgain({ ticketID, onDone, onSignedOut }) {
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [workItemNumber, setWorkItemNumber] = useState("");
-  async function rerun(step = "", number = "") {
-    setBusy(number ? "implementation" : step ? "resume" : "full");
+  async function rerun() {
+    setBusy(true);
     setError("");
     try {
-      const options = step ? { method: "POST", body: { from_step: step } } : { method: "POST" };
-      if (number) options.body.work_item_number = number;
-      await api(`/api/v1/tickets/${encodeURIComponent(ticketID)}/rerun`, options);
+      await api(`/api/v1/tickets/${encodeURIComponent(ticketID)}/rerun`, { method: "POST" });
       await onDone?.();
     } catch (failure) {
-      if (failure instanceof SignedOutError) {
-        onSignedOut?.();
-        return;
-      }
-      setError(failure.message);
-    } finally {
-      setBusy("");
-    }
+      if (failure instanceof SignedOutError) onSignedOut?.();
+      else setError(failure.message);
+    } finally { setBusy(false); }
   }
   return <div className="run-again">
-    {implementationStep && <form className="run-again-buttons" onSubmit={event => {
-      event.preventDefault();
-      if (!busy && validWorkItemNumber(workItemNumber)) rerun(implementationStep, workItemNumber.trim());
-    }}>
-      <div>
-        <label className="field-label" htmlFor="retry-work-item">Azure DevOps work item number</label>
-        <input id="retry-work-item" className="field-control" inputMode="numeric" pattern={workItemPattern}
-          value={workItemNumber} onChange={event => setWorkItemNumber(event.target.value.trim())} required disabled={Boolean(busy)} />
-      </div>
-      <Button type="submit" variant="default" size="sm" disabled={Boolean(busy) || !validWorkItemNumber(workItemNumber)}
-        aria-busy={busy === "implementation" || undefined}>
-        {busy === "implementation" ? "Starting" : "Retry implementation with work item"}
-      </Button>
-    </form>}
-    <div className="run-again-buttons">
-      {fromStep && <Button variant="default" size="sm" onClick={() => rerun(fromStep)} disabled={Boolean(busy)} aria-busy={busy === "resume" || undefined}>
-        {busy === "resume" ? <LoaderCircle className="size-3.5 state-working" aria-hidden="true" /> : <Play className="size-3.5" aria-hidden="true" />}
-        {busy === "resume" ? "Starting" : `Retry from ${fromStep}`}
-      </Button>}
-      <Button variant="outline" size="sm" onClick={() => rerun("")} disabled={Boolean(busy)} aria-busy={busy === "full" || undefined}>
-        {busy === "full" ? <LoaderCircle className="size-3.5 state-working" aria-hidden="true" /> : <RotateCcw className="size-3.5" aria-hidden="true" />}
-        {busy === "full" ? "Starting" : "Run again"}
-      </Button>
-    </div>
+    <Button variant="outline" size="sm" onClick={rerun} disabled={busy} aria-busy={busy || undefined}>
+      {busy ? <LoaderCircle className="size-3.5 state-working" aria-hidden="true" /> : <RotateCcw className="size-3.5" aria-hidden="true" />}
+      {busy ? "Starting" : "Run again"}
+    </Button>
     {error && <p className="form-error" role="alert">{error}</p>}
   </div>;
 }
@@ -805,7 +755,6 @@ export function JobView({ detail, role = "admin", error = "", onRetry, retrying 
       nextExecutionStartedAt: grouped[idx + 1]?.runs[0]?.started_at || "",
     }))
     .reverse();
-  const retryStep = detail.retry_from_step ?? resumableStep(state, runs[runs.length - 1], presetSteps);
   const elapsedMillis = typeof figures?.elapsed === "number" && figures.elapsed > 0 ? figures.elapsed / 1e6 : 0;
   const totalElapsed = elapsedMillis > 0 ? formatDuration(elapsedMillis) : "";
   const totalCostUnknown = runs.some(run => (run.stages || []).some(stage => stage.cost_unknown));
@@ -827,8 +776,7 @@ export function JobView({ detail, role = "admin", error = "", onRetry, retrying 
       </div>
       <div className="job-actions">
         <State value={state} />
-        {canRun && finished && <RunAgain key={ticket.id} ticketID={ticket.id} fromStep={retryStep} implementationStep={detail.retry_implementation_step}
-          onDone={onChange} onSignedOut={onSignedOut} />}
+        {canRun && finished && <RunAgain key={ticket.id} ticketID={ticket.id} onDone={onChange} onSignedOut={onSignedOut} />}
         {canRun && state === "failed" && <RetryAsNewJob ticketID={ticket.id} reason={failure} />}
         {canRun && state === "failed" && <InvestigateFailure jobID={ticket.id} onSignedOut={onSignedOut} />}
         {canRun && canCancel && <CancelJob ticketID={ticket.id} onDone={onChange} onSignedOut={onSignedOut} />}
@@ -878,7 +826,7 @@ export function JobView({ detail, role = "admin", error = "", onRetry, retrying 
         {index === 0 && <ChainedPipelines children={children} parentTitle={ticket.title} />}
       </Fragment>
     )) : <>
-      {presetSteps.length > 0 && <Pipeline nodes={pipeline(presetSteps, [], "")} returnSteps={presetSteps} onChoose={() => {}} />}
+      {presetSteps.length > 0 && <Pipeline nodes={pipeline(presetSteps, [], "")} onChoose={() => {}} />}
       <p className="page-note">Waiting for a runner.</p>
       <ChainedPipelines children={children} parentTitle={ticket.title} />
     </>}

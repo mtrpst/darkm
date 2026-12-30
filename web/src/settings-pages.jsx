@@ -1,18 +1,16 @@
 import React, { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { ReturnPaths } from "./return-paths.jsx";
-import { Check, ChevronRight, CircleAlert, CirclePause, Copy, ExternalLink, FileCode2, GitFork, LoaderCircle, Plus, RefreshCw, ShieldCheck, ShieldOff, Terminal, Trash2, X, Zap } from "lucide-react";
+import { Check, ChevronRight, CircleAlert, Copy, ExternalLink, FileCode2, LoaderCircle, Plus, RefreshCw, ShieldCheck, ShieldOff, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ErrorBanner } from "@/components/ui/error-banner";
 import { Select } from "@/components/ui/select";
 import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { api, SignedOutError } from "./api.js";
-import { AgentBadge, AgentBadges } from "./agent-badge.jsx";
+import { AgentBadge } from "./agent-badge.jsx";
 import { agentSummary, harnessLabel } from "./agents.js";
 import { relativeTime } from "./display.jsx";
 import { HarnessMark } from "./harness-mark.jsx";
-import { pipelineInputs } from "./new-job.js";
-import { agentFrontMatter, agentOverridden, automationsByPipeline, clearSettingsCache, dayLabel, durationShort, factoryEditLocations, factoryLayoutLabel, factorySummaryLine, factoryUpdateLine, githubLine, groupAgents, pollLabel, roleLabel, scopeLabel, settingsCacheGeneration, settingsResourceCache, sortedEntries, stepKind, stepKindLabel, stepNodePreview, tokenKind, tokenKinds, tokenLine, tokenPrefixLabel, validateTokenName } from "./settings.js";
+import { agentFrontMatter, agentOverridden, clearSettingsCache, dayLabel, factoryEditLocations, factoryUpdateLine, githubLine, groupAgents, pollLabel, roleLabel, scopeLabel, settingsCacheGeneration, settingsResourceCache, sortedEntries, tokenKind, tokenKinds, tokenLine, tokenPrefixLabel, validateTokenName } from "./settings.js";
 import { sentence, SettingsHead } from "./setup-page.jsx";
 
 export { clearSettingsCache };
@@ -159,31 +157,6 @@ function FactorySkeleton() {
       ["84px", "220px", ""],
     ]} />
     <section className="settings-section" aria-hidden="true">
-      <span className="skeleton skeleton-heading" style={{ width: "76px" }} />
-      <ul className="preset-cards">
-        {[["88px", "58%"], ["108px", "48%"]].map(([nameWidth, descWidth], cardIndex) => <li key={cardIndex} className="panel preset-card">
-          <div className="preset-card-head">
-            <div className="settings-row-main">
-              <span className="skeleton skeleton-title" style={{ width: nameWidth }} />
-              <span className="skeleton skeleton-pill" style={{ width: "62px" }} />
-            </div>
-            <span className="skeleton skeleton-text" style={{ width: descWidth }} />
-          </div>
-          <div className="pipeline preset-pipeline">
-            <div className="skeleton-pipeline-nodes">
-              {[0, 1, 2].map(stepIndex => <Fragment key={stepIndex}>
-                {stepIndex > 0 && <span className="pipeline-edge" />}
-                <div className="skeleton-pipeline-node">
-                  <span className="skeleton skeleton-title" style={{ width: stepIndex === 1 ? "78px" : "64px" }} />
-                  <span className="skeleton skeleton-meta" style={{ width: "56px" }} />
-                </div>
-              </Fragment>)}
-            </div>
-          </div>
-        </li>)}
-      </ul>
-    </section>
-    <section className="settings-section" aria-hidden="true">
       <span className="skeleton skeleton-heading" style={{ width: "68px" }} />
       <ul className="list">
         {[["96px", "148px"], ["84px", "132px"], ["112px", "120px"]].map(([nameWidth, summaryWidth], index) => <li key={index} className="skeleton-agent-row">
@@ -238,9 +211,6 @@ export function GitHubPage({ onSignedOut }) {
           : <Fact name="GitHub App" hint="GitHub App credentials are not supported yet. Use a GitHub CLI login or GH_TOKEN.">
             <span className="settings-inline"><OnOff on={false} labels={["Set", "Not supported"]} /></span>
           </Fact>}
-        <Fact name="Auto-merge" hint={settings.auto_merge ? "github.auto_merge: merges low-risk pull requests once checks, review, and the merge gate pass." : "github.auto_merge is false (observe mode): the merge gate still evaluates and comments on every pull request, and nothing merges automatically."}>
-          <OnOff on={settings.auto_merge} labels={["On", "Observe mode"]} />
-        </Fact>
       </Facts>
       <section className="settings-section" aria-labelledby="github-issues-title">
         <div className="section-head">
@@ -590,212 +560,6 @@ function TokenRow({ token, busy, activeAction = "", confirming, onAskRegenerate,
   </li>;
 }
 
-function PipelineCard({ pipeline, isDefault, agentsByName, linkedAutomations = [] }) {
-  const [selectedIndex, setSelectedIndex] = useState(null);
-  const selectedStep = selectedIndex !== null ? pipeline.steps[selectedIndex] : null;
-  const timeout = durationShort(pipeline.timeout_millis);
-  const runsOn = pipeline.runs_on || [];
-  const inputs = pipelineInputs(pipeline);
-  const onMerge = pipeline.on_merge || [];
-  const toggleStep = index => setSelectedIndex(current => (current === index ? null : index));
-
-  return <li className="panel preset-card">
-    <div className="preset-card-head">
-      <div className="preset-card-top">
-        <div className="settings-row-main">
-          <strong>{pipeline.name}</strong>
-          {isDefault && <span className="pill pill-info">Default</span>}
-          {pipeline.extends && <span className="pill preset-extends"><GitFork className="size-3" aria-hidden="true" />extends <code>{pipeline.extends}</code></span>}
-          {(pipeline.harness || pipeline.model) && <span className="agent-badge preset-override-badge" data-harness={pipeline.harness || undefined}>
-            {pipeline.harness && <HarnessMark harness={pipeline.harness} className="agent-badge-mark" />}
-            <span>{pipeline.harness ? harnessLabel(pipeline.harness) : "Model override"}</span>
-            {pipeline.model && <span className="agent-badge-model">{pipeline.model}</span>}
-          </span>}
-          {timeout && <span className="pill">{timeout}</span>}
-          {runsOn.length > 0 && <span className="preset-runs-on" aria-label={`Runs on ${runsOn.join(", ")}`}>
-            <span className="ticket-meta">Runs on</span>
-            {runsOn.map(label => <span key={label} className="runner-label">{label}</span>)}
-          </span>}
-        </div>
-        {pipeline.source && <span className="preset-source"><FileCode2 className="size-3" aria-hidden="true" /><code>{pipeline.source}</code></span>}
-      </div>
-      {pipeline.description && <p className="ticket-meta">{pipeline.description}</p>}
-    </div>
-    <section className="pipeline preset-pipeline" aria-label={`Pipeline for ${pipeline.name}`}>
-      <ReturnPaths steps={pipeline.steps}><ol className="preset-step-list" aria-label={`Steps of ${pipeline.name}`}>{pipeline.steps.map((step, index) => {
-        const kind = stepKind(step);
-        const kindText = stepKindLabel(step);
-        const stepTimeout = durationShort(step.timeout_millis || step.gate?.timeout_millis);
-        const preview = stepNodePreview(step);
-        const selected = selectedIndex === index;
-        const overridden = (step.agents || []).some(agent => agentOverridden(agent, agentsByName.get(agent.name)));
-        return <li key={`${step.name}-${index}`} data-kind={kind} data-selected={selected || undefined} data-return-step={pipeline.steps.some(item => item.return_to) ? step.name : undefined}>
-          {index > 0 && <span className="pipeline-edge" aria-hidden="true" />}
-          <button type="button" className="pipeline-node preset-pipeline-node" aria-expanded={selected} onClick={() => toggleStep(index)} aria-label={`Inspect step ${index + 1}, ${step.name} (${kindText})`}>
-            <span className="preset-step-number" aria-hidden="true">{index + 1}</span>
-            <span className="pipeline-name step-name">{step.name}</span>
-            <span className="pipeline-meta">
-              {kind === "shell" && <Terminal className="size-3 inline-icon" aria-hidden="true" />}
-              {kind === "gate" && <CirclePause className="size-3 inline-icon" aria-hidden="true" />}
-              {kind === "trigger" && <Zap className="size-3 inline-icon" aria-hidden="true" />}
-              {kindText}
-              {stepTimeout ? ` · ${stepTimeout}` : ""}
-              {overridden ? " · overridden" : ""}
-            </span>
-            {step.agents?.length > 0
-              ? <AgentBadges agents={step.agents} step={step.name} compact className="pipeline-agents" />
-              : preview && <span className="pipeline-shell-cmd" title={preview}>{preview}</span>}
-          </button>
-        </li>;
-      })}</ol></ReturnPaths>
-    </section>
-    {(inputs.length > 0 || onMerge.length > 0 || linkedAutomations.length > 0) && <dl className="preset-meta" aria-label={`Metadata for ${pipeline.name}`}>
-      {inputs.length > 0 && <div className="preset-meta-row">
-        <dt>Inputs</dt>
-        <dd>
-          <ul className="preset-meta-list">{inputs.map(input => <li key={input.name} className="preset-meta-item">
-            <code>{input.name}</code>
-            {input.required
-              ? <span className="pill pill-warning">Required</span>
-              : input.default !== ""
-                ? <span className="ticket-meta">default <code>{input.default}</code></span>
-                : <span className="ticket-meta">optional</span>}
-            {input.description && <span className="ticket-meta">{input.description}</span>}
-          </li>)}</ul>
-        </dd>
-      </div>}
-      {onMerge.length > 0 && <div className="preset-meta-row">
-        <dt>On merge</dt>
-        <dd>
-          <ul className="preset-meta-list">{onMerge.map((spec, index) => {
-            const target = spec.pipeline || spec.preset;
-            const vars = sortedEntries(spec.vars);
-            return <li key={`${target}-${index}`} className="preset-meta-item">
-              <Zap className="size-3" aria-hidden="true" />
-              <code>{target}</code>
-              {vars.length > 0 && <span className="preset-meta-vars">{vars.map(([name, value]) => <code key={name}>{name}={value}</code>)}</span>}
-            </li>;
-          })}</ul>
-        </dd>
-      </div>}
-      {linkedAutomations.length > 0 && <div className="preset-meta-row">
-        <dt>Automations</dt>
-        <dd>
-          <ul className="preset-meta-list">{linkedAutomations.map(automation => <li key={automation.name} className="preset-meta-item">
-            <a className="settings-link" href="#/automations">{automation.name}</a>
-            <span className="pill">{automation.source === "file" ? "File" : "App"}</span>
-            {automation.schedule
-              ? <span className="ticket-meta"><code>{automation.schedule}</code>{automation.timezone ? ` ${automation.timezone}` : ""}</span>
-              : <span className="ticket-meta">Manual</span>}
-            {automation.repo && <span className="ticket-meta">{automation.repo}{automation.base_branch ? <> · <code>{automation.base_branch}</code></> : null}</span>}
-          </li>)}</ul>
-        </dd>
-      </div>}
-    </dl>}
-    {selectedStep && <StepInspector step={selectedStep} index={selectedIndex} agentsByName={agentsByName} onClose={() => setSelectedIndex(null)} />}
-  </li>;
-}
-
-function StepInspector({ step, index, agentsByName, onClose }) {
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-  useEffect(() => {
-    const onKeyDown = event => {
-      if (event.key === "Escape") onCloseRef.current?.();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-  const kind = stepKind(step);
-  const timeout = durationShort(step.timeout_millis || step.gate?.timeout_millis);
-  const idleTimeout = durationShort(step.idle_timeout_millis);
-  const scripts = step.scripts || [];
-  const triggerVars = sortedEntries(step.trigger?.vars);
-  const uniqueAgents = [];
-  const seen = new Set();
-  for (const agent of step.agents || []) {
-    const key = `${agent.name}\u0000${agent.harness}\u0000${agent.model || ""}`;
-    if (!seen.has(key)) {
-      seen.add(key);
-      uniqueAgents.push(agent);
-    }
-  }
-  const kindPillClass = kind === "gate" ? "pill pill-warning" : kind === "trigger" ? "pill pill-info" : "pill";
-  return <section className="inspector step-inspector" aria-label={`Details for step ${step.name}`}>
-    <div className="inspector-head">
-      <div className="settings-row-main">
-        <span className="preset-step-number" aria-hidden="true">{index + 1}</span>
-        <strong className="step-name">{step.name}</strong>
-        <span className={kindPillClass}>
-          {kind === "gate" && <CirclePause className="size-3" aria-hidden="true" />}
-          {kind === "trigger" && <Zap className="size-3" aria-hidden="true" />}
-          {stepKindLabel(step)}
-        </span>
-        {timeout && <span className="ticket-meta">Timeout {timeout}</span>}
-        {idleTimeout && <span className="ticket-meta">Idle timeout {idleTimeout}</span>}
-      </div>
-      <Button type="button" variant="ghost" size="sm" onClick={onClose} aria-label="Close step details"><X className="size-3.5" aria-hidden="true" />Close</Button>
-    </div>
-    {step.gate && <>
-      {step.gate.message && <div className="inspector-block">
-        <h3 className="label">Gate message</h3>
-        <pre className="inspector-prompt">{step.gate.message}</pre>
-      </div>}
-      {step.gate.details && <div className="inspector-block">
-        <h3 className="label">Details file</h3>
-        <span className="inspector-file-label"><FileCode2 className="size-3.5" aria-hidden="true" /><code>{step.gate.details}</code></span>
-      </div>}
-    </>}
-    {step.trigger && <>
-      <div className="inspector-block">
-        <h3 className="label">Target pipeline</h3>
-        <span className="inspector-file-label"><Zap className="size-3.5" aria-hidden="true" /><code>{step.trigger.pipeline || step.trigger.preset}</code></span>
-      </div>
-      {triggerVars.length > 0 && <div className="inspector-block">
-        <h3 className="label">Variables</h3>
-        <dl className="inspector-vars">
-          {triggerVars.map(([name, value]) => <div key={name} className="inspector-var">
-            <dt><code>{name}</code></dt>
-            <dd><code>{value}</code></dd>
-          </div>)}
-        </dl>
-      </div>}
-    </>}
-    {step.run && <div className="inspector-block">
-      <h3 className="label">{kind === "agent" ? "Invocation" : "Command"}</h3>
-      <pre className="inspector-code">{step.run}</pre>
-    </div>}
-    {scripts.map(script => <div key={script.path} className="inspector-block">
-      <h3 className="inspector-file-label"><FileCode2 className="size-3.5" aria-hidden="true" /><code>factory/{script.path}</code></h3>
-      <pre className="inspector-code">{script.content.replace(/\n$/, "")}</pre>
-    </div>)}
-    {uniqueAgents.map((stepAgent, agentIndex) => {
-      const fileAgent = agentsByName.get(stepAgent.name);
-      const overridden = agentOverridden(stepAgent, fileAgent);
-      const frontMatter = agentFrontMatter(fileAgent);
-      return <div key={`${stepAgent.name}-${agentIndex}`} className="inspector-agent">
-        <div className="inspector-agent-head">
-          <span className="inspector-file-label"><code>{fileAgent?.source || `factory/agents/${stepAgent.name}.md`}</code></span>
-          <AgentBadge agent={stepAgent} />
-          {overridden && <span className="pill pill-info">Overridden</span>}
-          {overridden && fileAgent && <span className="ticket-meta">File default: {harnessLabel(fileAgent.harness)}{fileAgent.model ? ` · ${fileAgent.model}` : " default"}</span>}
-        </div>
-        {frontMatter && <div className="inspector-block">
-          <h4 className="label">Front matter</h4>
-          <pre className="inspector-code">{`---\n${frontMatter}\n---`}</pre>
-        </div>}
-        <div className="inspector-block">
-          <h4 className="label">Prompt</h4>
-          {fileAgent?.prompt
-            ? <pre className="inspector-prompt">{fileAgent.prompt}</pre>
-            : <p className="ticket-meta">Prompt not available.</p>}
-        </div>
-      </div>;
-    })}
-    {!step.run && !step.gate && !step.trigger && !scripts.length && !uniqueAgents.length && <p className="ticket-meta">No command or script details available.</p>}
-  </section>;
-}
-
 function AgentGroupRow({ group, fileAgentsByName }) {
   const [open, setOpen] = useState(false);
   const { primary, variants, pipelines, uses, harnesses, prompt } = group;
@@ -890,7 +654,7 @@ function FactoryAutomationRow({ automation }) {
     <div className="settings-row-main">
       <strong>{automation.name}</strong>
       <span className="pill">{automation.source === "file" ? "File" : "App"}</span>
-      {pipeline && <span className="ticket-meta">Pipeline <code>{pipeline}</code></span>}
+      {pipeline && <span className="ticket-meta">Pipeline <code>{automation.pipeline_display_name || pipeline}</code></span>}
       {(automation.harness || automation.model) && <span className="agent-badge preset-override-badge" data-harness={automation.harness || undefined}>
         {automation.harness && <HarnessMark harness={automation.harness} className="agent-badge-mark" />}
         <span>{automation.harness ? harnessLabel(automation.harness) : "Model override"}</span>
@@ -901,6 +665,7 @@ function FactoryAutomationRow({ automation }) {
         {runsOn.map(label => <span key={label} className="runner-label">{label}</span>)}
       </span>}
     </div>
+    {automation.pipeline_error && <span className="field-hint">{automation.pipeline_error}</span>}
     <span className="preset-source">
       {automation.source === "file"
         ? <><FileCode2 className="size-3" aria-hidden="true" /><code>{automation.location || `factory/automations/${automation.name}.md`}</code></>
@@ -921,16 +686,11 @@ export function FactoryPage({ role = "admin", onSignedOut }) {
   const [factoryRes] = data || [];
   const [showPipelineSpecific, setShowPipelineSpecific] = useState(false);
   const [showUnused, setShowUnused] = useState(false);
-  const pipelineList = factoryRes?.pipelines || factoryRes?.presets || [];
   const agentList = factoryRes?.agents || [];
   const automationList = factoryRes?.automations || [];
   const updates = factoryRes?.updates || [];
-  const defaultPipeline = factoryRes?.default_pipeline || factoryRes?.default || "";
   const locations = factoryEditLocations(factoryRes);
-  const layoutLabel = factoryLayoutLabel(factoryRes?.layout);
-  const isConsolidated = factoryRes?.layout === "consolidated";
   const agentsByName = new Map(agentList.map(agent => [agent.name, agent]));
-  const linkedByPipeline = automationsByPipeline(automationList);
   const grouped = groupAgents(agentList);
   const pipelineSpecificCount = grouped.pipelineGroups.reduce((sum, entry) => sum + entry.groups.length, 0);
   const hasActiveAgents = grouped.primary.length > 0 || pipelineSpecificCount > 0;
@@ -939,13 +699,13 @@ export function FactoryPage({ role = "admin", onSignedOut }) {
   return <>
     <SettingsHead
       title="Factory"
-      sub={data && factorySummaryLine(pipelineList, agentList, automationList)}
+      sub={data && `${agentList.length} ${agentList.length === 1 ? "agent" : "agents"} and ${automationList.length} ${automationList.length === 1 ? "automation" : "automations"}.`}
       loading={loading}
       refreshing={Boolean(data && refreshing)}
     />
-    {data && <p className="page-note">Read-only view of the loaded factory from <code>{locations.pipelines}</code>, <code>{locations.agents}</code>, <code>{locations.scripts}</code>, and <code>{locations.automations}</code>. Click any step or agent to inspect its script, front matter, or prompt. Edit files in git and run <code>darkm reload</code>. <a href="#/pipelines">Open pipeline editor</a> to manage pipelines in DarkM.</p>}
+    {data && <p className="page-note">Read-only view of agents, scripts and file automations. Click an agent to inspect its front matter and prompt. Edit files in git and restart DarkM. <a href="#/pipelines">Manage pipelines in DarkM</a>.</p>}
     {updates.length > 0 && <div className="page-warning factory-warning" role="status">
-      <p><strong>{factoryUpdateLine(updates)}</strong> Run <code>darkm factory upgrade</code>, then <code>darkm reload</code>.</p>
+      <p><strong>{factoryUpdateLine(updates)}</strong> Run <code>darkm factory upgrade</code>, then restart DarkM.</p>
       <ul className="factory-warning-files">
         {updates.map(file => <li key={file.path}>
           <code>{file.path}</code>
@@ -961,33 +721,14 @@ export function FactoryPage({ role = "admin", onSignedOut }) {
         {(factoryRes.name || factoryRes.description) && <Fact name="Identity" hint={factoryRes.description || undefined}>
           <strong>{factoryRes.name || "Unnamed factory"}</strong>
         </Fact>}
-        <Fact name="Layout">
-          <div className="settings-inline">
-            {layoutLabel && <span className={cn("pill", isConsolidated && "pill-info")}>{layoutLabel}</span>}
-            <code>{locations.pipelines}</code>
-            {factoryRes.schema_version && <span className="ticket-meta">Schema v{factoryRes.schema_version}</span>}
-          </div>
-        </Fact>
-        <Fact name="Default pipeline" hint={<>Configured in <code>{locations.default_pipeline}</code>.</>}>
-          {defaultPipeline ? <code>{defaultPipeline}</code> : <span className="ticket-meta">Not set</span>}
-        </Fact>
         <Fact name="Edit locations">
           <ul className="factory-locations">
-            <li><span className="ticket-meta">Pipelines</span> <code>{locations.pipelines}</code></li>
             <li><span className="ticket-meta">Agents</span> <code>{locations.agents}</code></li>
             <li><span className="ticket-meta">Scripts</span> <code>{locations.scripts}</code></li>
             <li><span className="ticket-meta">File automations</span> <code>{locations.automations}</code></li>
           </ul>
         </Fact>
       </Facts>
-      <section className="settings-section" aria-labelledby="pipelines-title">
-        <h2 id="pipelines-title" className="chart-title">Pipelines</h2>
-        {pipelineList.length
-          ? <ul className="preset-cards">{pipelineList.map(pipeline => <PipelineCard key={pipeline.name} pipeline={pipeline} isDefault={pipeline.name === defaultPipeline} agentsByName={agentsByName} linkedAutomations={linkedByPipeline.get(pipeline.name) || []} />)}</ul>
-          : <p className="empty">{isConsolidated
-            ? <>No pipelines yet. Add a pipeline under <code>pipelines:</code> in <code>{locations.pipelines}</code> and run <code>darkm reload</code>.</>
-            : <>No pipelines yet. Add a YAML file under <code>{locations.pipelines}</code> and run <code>darkm reload</code>.</>}</p>}
-      </section>
       <section className="settings-section" aria-labelledby="agents-title">
         <h2 id="agents-title" className="chart-title">Agents</h2>
         {agentList.length
@@ -1042,7 +783,7 @@ export function FactoryPage({ role = "admin", onSignedOut }) {
           ? <ul className="list" aria-label="Linked automations">{automationList.map(automation => <FactoryAutomationRow key={automation.name} automation={automation} />)}</ul>
           : <p className="empty">{role === "viewer"
             ? "No automations linked to this factory yet."
-            : <>No automations linked to this factory yet. Add a Markdown file under <code>{locations.automations}</code> and run <code>darkm reload</code>, or create one in <a className="settings-link" href="#/automations">Automations</a>.</>}</p>}
+            : <>No automations linked to this factory yet. Add a Markdown file under <code>{locations.automations}</code> and restart DarkM, or create one in <a className="settings-link" href="#/automations">Automations</a>.</>}</p>}
       </section>
     </>}
   </>;

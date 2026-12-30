@@ -6,7 +6,6 @@ server:
   # state under .darkm/, which init adds to .gitignore.
   database: .darkm/tickets.db
   factory: factory
-  default_pipeline: default
   run_timeout: 60m
   # tls_cert: /etc/darkm/tls.crt
   # tls_key: /etc/darkm/tls.key
@@ -18,10 +17,6 @@ github:
   handle: mtrpst
   repositories:
     - mtrpst/darkm
-  # Auto-merge low-risk pull requests once checks pass, review accepts, and
-  # merge-gate approves. Set false for observe mode (merge-gate still comments
-  # its verdict without merging).
-  auto_merge: false
   # Automatic PR Steward retries when a pull request fails CI or hits a merge
   # conflict (0 disables, max 5).
   steward_retries: 2
@@ -46,7 +41,7 @@ github:
 #   label: darkm
 #   allowed_users: [<your GitHub login>]
 #   # repositories: [owner/name]   # optional subset of github.repositories
-#   # pipeline: default            # optional; defaults to server.default_pipeline
+#   # pipeline: pipeline_id        # published DarkM pipeline ID
 #   # in_progress_label: in-progress
 #   poll_seconds: 60
 #   max_jobs_per_hour: 10
@@ -61,7 +56,7 @@ github:
 #     DarkM: owner/name
 #   teams:               # team key to repository, for other projects
 #     ENG: owner/name
-#   # pipeline: default  # optional; defaults to server.default_pipeline
+#   # pipeline: pipeline_id  # published DarkM pipeline ID
 #   poll_interval: 60s
 #   max_jobs_per_hour: 20
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { agentFrontMatter, agentOverridden, automationsByPipeline, checkLink, dayLabel, durationShort, factoryEditLocations, factoryLayoutLabel, factorySummaryLine, factoryUpdateLine, githubLine, githubWarnings, groupAgents, pollLabel, roleLabel, scopeLabel, settingsPages, sortedEntries, stepKind, stepKindLabel, stepNodePreview, stepShellPreview, tokenKind, tokenKinds, tokenLine, tokenPrefixLabel, validateTokenName } from "./settings.js";
+import { agentFrontMatter, agentOverridden, checkLink, dayLabel, factoryEditLocations, factoryUpdateLine, githubLine, githubWarnings, groupAgents, pollLabel, roleLabel, scopeLabel, settingsPages, sortedEntries, tokenKind, tokenKinds, tokenLine, tokenPrefixLabel, validateTokenName } from "./settings.js";
 
 test("the side nav lists one page per topic, overview first", () => {
   assert.deepEqual(settingsPages.map(([page]) => page), ["overview", "projects", "github", "tokens", "factory", "account"]);
@@ -68,86 +68,12 @@ test("factory updates read as a sentence", () => {
   assert.equal(factoryUpdateLine([{ path: "a", status: "outdated" }, { path: "b", status: "missing" }]), "2 factory files are out of date.");
 });
 
-test("factory helpers format layout, edit locations, summary counts, and linked automations", () => {
-  assert.equal(factoryLayoutLabel("consolidated"), "Single file");
-  assert.equal(factoryLayoutLabel("directory"), "Directory");
-  assert.equal(factoryLayoutLabel(""), "");
-
-  assert.deepEqual(factoryEditLocations({ layout: "consolidated" }), {
-    pipelines: "factory/factory.yaml",
-    agents: "factory/agents/",
-    scripts: "factory/scripts/",
-    automations: "factory/automations/",
-    default_pipeline: "config.yaml",
-  });
-  assert.deepEqual(factoryEditLocations({
-    layout: "directory",
-    edit_locations: { pipelines: "factory/pipelines/ and factory/presets/" },
-  }), {
-    pipelines: "factory/pipelines/ and factory/presets/",
-    agents: "factory/agents/",
-    scripts: "factory/scripts/",
-    automations: "factory/automations/",
-    default_pipeline: "config.yaml",
-  });
-
-  assert.equal(factorySummaryLine([{}], [{}, {}], []), "1 pipeline and 2 agents.");
-  assert.equal(factorySummaryLine([{}, {}], [{}], [{}]), "2 pipelines, 1 agent, and 1 automation.");
-  assert.equal(factorySummaryLine([], [], [{}, {}]), "0 pipelines, 0 agents, and 2 automations.");
-
-  const byPipeline = automationsByPipeline([
-    { name: "z-nightly", pipeline: "default" },
-    { name: "a-morning", preset: "default" },
-    { name: "triage", pipeline: "quick" },
-  ]);
-  assert.deepEqual(byPipeline.get("default").map(a => a.name), ["a-morning", "z-nightly"]);
-  assert.deepEqual(byPipeline.get("quick").map(a => a.name), ["triage"]);
-});
-
-test("preset steps distinguish gate, trigger, direct agent, script+agent, and shell steps", () => {
-  const shell = { name: "checkout", run: "checkout.sh\n# comment", agents: [] };
-  const agent = { name: "implement", run: "darkm agent implement", agents: [{ name: "implement", harness: "claude" }] };
-  const scriptAgent = { name: "review", run: "review.sh", scripts: [{ path: "scripts/review.sh", content: "darkm agent review" }], agents: [{ name: "review", harness: "claude" }] };
-  const gate = { name: "approve-prod", gate: { message: "Promote to production?\nSecond line", timeout_millis: 86400000, details: "smoke.md" }, agents: [] };
-  const trigger = { name: "deploy-staging", trigger: { pipeline: "deploy", vars: { env: "staging", region: "us" } }, agents: [] };
-  const legacyTrigger = { name: "deploy-legacy", trigger: { preset: "rollback" }, agents: [] };
-
-  assert.equal(stepKind(shell), "shell");
-  assert.equal(stepKindLabel(shell), "Shell");
-  assert.equal(stepShellPreview(shell), "checkout.sh");
-  assert.equal(stepNodePreview(shell), "checkout.sh");
-
-  assert.equal(stepKind(agent), "agent");
-  assert.equal(stepKindLabel(agent), "Agent");
-  assert.equal(stepShellPreview(agent), "");
-  assert.equal(stepNodePreview(agent), "");
-
-  assert.equal(stepKind(scriptAgent), "script_agent");
-  assert.equal(stepKindLabel(scriptAgent), "Script · Agent");
-  assert.equal(stepShellPreview(scriptAgent), "");
-  assert.equal(stepNodePreview(scriptAgent), "");
-
-  assert.equal(stepKind(gate), "gate");
-  assert.equal(stepKindLabel(gate), "Gate");
-  assert.equal(stepShellPreview(gate), "");
-  assert.equal(stepNodePreview(gate), "Promote to production?");
-
-  assert.equal(stepKind(trigger), "trigger");
-  assert.equal(stepKindLabel(trigger), "Trigger");
-  assert.equal(stepShellPreview(trigger), "");
-  assert.equal(stepNodePreview(trigger), "→ deploy");
-  assert.equal(stepNodePreview(legacyTrigger), "→ rollback");
-
+test("factory locations and sorted entries cover agent and automation files", () => {
+  assert.deepEqual(factoryEditLocations({}), { agents: "factory/agents/", scripts: "factory/scripts/", automations: "factory/automations/" });
   assert.deepEqual(sortedEntries({ z: "1", a: "2" }), [["a", "2"], ["z", "1"]]);
-  assert.deepEqual(sortedEntries(null), []);
 });
 
-test("durations, front matter, and override detection format cleanly", () => {
-  assert.equal(durationShort(0), "");
-  assert.equal(durationShort(45000), "45s");
-  assert.equal(durationShort(5 * 60 * 1000), "5m");
-  assert.equal(durationShort(90 * 60 * 1000), "1h 30m");
-  assert.equal(durationShort(60 * 60 * 1000), "1h");
+test("front matter and override detection format cleanly", () => {
   assert.equal(agentFrontMatter({ harness: "codex", model: "gpt-5", command: "/opt/codex" }), "harness: codex\nmodel: gpt-5\ncommand: /opt/codex");
   assert.equal(agentFrontMatter({ harness: "claude" }), "harness: claude");
   assert.equal(agentOverridden({ harness: "claude", model: "" }, { harness: "claude", model: "" }), false);
