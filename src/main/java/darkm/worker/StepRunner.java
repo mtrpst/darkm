@@ -18,8 +18,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** Executes jobs locally; the caller owns persistence and the run lifecycle. */
-public final class LocalWorkers implements AutoCloseable {
+/** Runs commands and agents locally and reports their output and result. */
+public final class StepRunner implements AutoCloseable {
     public record Step(String name, String run, String agent, long timeoutMillis, long idleTimeoutMillis, String model) {
         public Step(String name, String run, String agent, long timeoutMillis) {
             this(name, run, agent, timeoutMillis, 0, null);
@@ -54,11 +54,11 @@ public final class LocalWorkers implements AutoCloseable {
     private final Semaphore permits;
     private final Map<String, ActiveRun> active = new ConcurrentHashMap<>();
 
-    public LocalWorkers(int count, Listener listener) {
+    public StepRunner(int count, Listener listener) {
         this(count, listener, new Semaphore(count));
     }
 
-    public LocalWorkers(int count, Listener listener, Semaphore permits) {
+    public StepRunner(int count, Listener listener, Semaphore permits) {
         if (count < 1) throw new IllegalArgumentException("worker count must be at least one");
         this.pool = Executors.newFixedThreadPool(count);
         this.listener = listener;

@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Opt-in because it runs a real Codex agent. All Git operations use a temporary repository. */
 @EnabledIfEnvironmentVariable(named = "DARKM_REAL_AGENT_TEST", matches = "1")
-class GraphWorkersAgentIntegrationTest {
+class PipelineRunnerAgentIntegrationTest {
     @TempDir Path directory;
 
     @Test void agentIntegratesCommittedAndUncommittedConflictingChanges() throws Exception {
@@ -50,7 +50,7 @@ class GraphWorkersAgentIntegrationTest {
                 Stage and commit the resolution with a single-line message '#1: Integrate both changes so the conflict is resolved'.
                 Finally write integrated to the requested outcome file. If you cannot complete the work, write blocked instead.
                 """;
-        Map<String, LocalWorkers.Agent> agents = Map.of("integrator", new LocalWorkers.Agent(prompt, "", "codex"));
+        Map<String, StepRunner.Agent> agents = Map.of("integrator", new StepRunner.Agent(prompt, "", "codex"));
         Map<String, String> environment = new HashMap<>();
         for (String name : new String[]{"PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG"}) {
             if (System.getenv(name) != null) environment.put(name, System.getenv(name));
@@ -62,12 +62,12 @@ class GraphWorkersAgentIntegrationTest {
         AtomicReference<ObjectNode> state = new AtomicReference<>();
         AtomicReference<String> result = new AtomicReference<>();
         StringBuilder output = new StringBuilder();
-        try (GraphWorkers workers = new GraphWorkers(2, new GraphWorkers.Listener() {
+        try (PipelineRunner workers = new PipelineRunner(2, new PipelineRunner.Listener() {
             public void stateChanged(String id, ObjectNode value) { state.set(value); }
             public void output(String id, String line) { synchronized (output) { output.append(line).append('\n'); } }
             public void finished(String id, String status, String message) { result.set(status + ":" + message); done.countDown(); }
         })) {
-            workers.submit(new GraphWorkers.Run("real-agent", workspace, control, graph,
+            workers.submit(new PipelineRunner.Run("real-agent", workspace, control, graph,
                     new PipelineGraph(graph).initialState(), agents, environment, 300000));
             assertTrue(done.await(300, TimeUnit.SECONDS), "Agent did not finish: " + output);
             assertEquals("completed:", result.get(), output.toString());
