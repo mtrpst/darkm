@@ -18,6 +18,9 @@ export function ForemanPage({ role }) {
   const [briefingError, setBriefingError] = useState("");
   const [recoveryBusy, setRecoveryBusy] = useState("");
   const [busy, setBusy] = useState(false);
+  const [models, setModels] = useState([]);
+  const [settings, setSettings] = useState(null);
+  const [saving, setSaving] = useState(false);
   const [contextUsage, setContextUsage] = useState(null);
   const [text, setText] = useState("");
   const [jobs, setJobs] = useState([]);
@@ -33,10 +36,25 @@ export function ForemanPage({ role }) {
     setQuestions(chat.questions || []);
     setGates(chat.gates || []);
     setBusy(Boolean(chat.busy));
+    setSettings(chat);
     setContextUsage(chat.contextUsage || null);
+  }
+  async function saveSettings(model, effort) {
+    setError(""); setSaving(true);
+    try { setSettings(await api("/api/foreman/settings", { method: "POST", body: { model, effort } })); }
+    catch (e) { setError(e.message); }
+    finally { setSaving(false); }
+  }
+  function changeModel(id) {
+    const { efforts } = models.find(model => model.id === id);
+    saveSettings(id, efforts.includes(settings.effort) ? settings.effort : efforts[0]);
   }
   useEffect(() => {
     let stopped = false;
+    if (role === "admin") {
+      api("/api/foreman/settings").then(result => { if (!stopped) setModels(result.models); })
+        .catch(e => { if (!stopped) setError(e.message); });
+    }
     async function refresh() {
       try {
         const [chat, tickets] = await Promise.all([api("/api/foreman"), api("/api/v1/tickets?limit=50")]);
@@ -45,7 +63,7 @@ export function ForemanPage({ role }) {
       if (!stopped) window.setTimeout(refresh, 2000);
     }
     refresh(); return () => { stopped = true; };
-  }, []);
+  }, [role]);
   useEffect(() => {
     let stopped = false;
     async function openBriefing() {
@@ -65,7 +83,7 @@ export function ForemanPage({ role }) {
   }
   useEffect(() => { tail.current?.scrollIntoView({ behavior: "smooth" }); }, [messages.length]);
   async function submit(event) {
-    event.preventDefault(); const value = text.trim(); if (!value || busy) return;
+    event.preventDefault(); const value = text.trim(); if (!value || busy || saving) return;
     setError(""); setText(""); setBusy(true);
     try { const result = await api("/api/foreman", { method: "POST", body: { text: value } }); showChat(result); }
     catch (e) { setError(e.message); setBusy(false); setText(value); }
@@ -130,6 +148,7 @@ export function ForemanPage({ role }) {
     } catch (e) { setError(e.message); }
     finally { setRecoveryBusy(""); }
   }
+  const currentModel = models.find(model => model.id === settings?.model);
   const contextPercent = Number.isFinite(contextUsage?.percent) ? contextUsage.percent : null;
   const contextDetails = contextUsage ? `${Number(contextUsage.usedTokens).toLocaleString()} of ${Number(contextUsage.windowTokens).toLocaleString()} tokens used` : "Context usage will appear after Foreman responds";
   const relevant = jobs.filter(job => ["working", "waiting", "failed"].includes(job.state));
@@ -200,12 +219,20 @@ export function ForemanPage({ role }) {
         <div className="foreman-chat-head">
           <div className="foreman-chat-title"><span className="foreman-chat-icon"><MessageSquare aria-hidden="true"/></span><div><span className="foreman-section-label">DIRECT LINE</span><h2>Foreman</h2></div></div>
           <div className="foreman-chat-controls">
+            {settings?.model && (role === "admin" && currentModel ? <>
+              <label>Model<select disabled={busy || saving} value={settings.model} onChange={event => changeModel(event.target.value)}>
+                {models.map(model => <option key={model.id}>{model.id}</option>)}
+              </select></label>
+              <label>Reasoning effort<select disabled={busy || saving} value={settings.effort} onChange={event => saveSettings(settings.model, event.target.value)}>
+                {currentModel.efforts.map(effort => <option key={effort}>{effort}</option>)}
+              </select></label>
+            </> : <span>{settings.model} · {settings.effort}</span>)}
             <div className="foreman-context" title={contextDetails}>
               <div><span>Context</span><strong>{contextPercent === null ? "—" : `${contextPercent}%`}</strong></div>
               <div className="foreman-context-track" role="meter" aria-label="Foreman context used" aria-valuemin="0" aria-valuemax="100" aria-valuenow={contextPercent ?? 0}><span style={{ width: `${contextPercent ?? 0}%` }}/></div>
             </div>
-            <button className="foreman-shift-change" type="button" disabled={busy} onClick={shiftChange}>Foreman shift change</button>
-            <span className={`foreman-presence${busy ? " is-busy" : ""}`}><i aria-hidden="true"/>{busy ? "At work" : "Direct line"}</span>
+            <button className="foreman-shift-change" type="button" disabled={busy || saving} onClick={shiftChange}>Foreman shift change</button>
+            <span className={`foreman-presence${busy ? " is-busy" : ""}`}><i aria-hidden="true"/>{busy ? "At work" : saving ? "Saving…" : "Direct line"}</span>
           </div>
         </div>
         <div className="foreman-messages" aria-live="polite">
@@ -215,7 +242,7 @@ export function ForemanPage({ role }) {
           {busy && <div className="foreman-working" role="status"><LoaderCircle className="state-working"/> Foreman is working…</div>}<div ref={tail}/>
         </div>
         <button type="button" className="foreman-briefing-link" onClick={() => { setText(current => current ? `Describe a pipeline: ${current}` : "Describe a pipeline: "); composer.current?.focus(); }}>Describe a pipeline</button>
-        <form className="foreman-compose" onSubmit={submit}><textarea ref={composer} aria-label="Message Foreman" placeholder="Describe the outcome you want…" value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.form.requestSubmit(); } }}/><button type="submit" disabled={!text.trim() || busy} aria-label="Send message"><ArrowUp aria-hidden="true"/></button><small>Enter to send · Shift + Enter for a new line</small></form>
+        <form className="foreman-compose" onSubmit={submit}><textarea ref={composer} aria-label="Message Foreman" placeholder="Describe the outcome you want…" value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.form.requestSubmit(); } }}/><button type="submit" disabled={!text.trim() || busy || saving} aria-label="Send message"><ArrowUp aria-hidden="true"/></button><small>Enter to send · Shift + Enter for a new line</small></form>
       </section>
       <aside className="foreman-floor" aria-label="Factory status">
         <div className="foreman-floor-head"><div><span className="foreman-section-label">LIVE OPERATIONS</span><h2><Factory aria-hidden="true"/> Factory floor</h2></div><a className="foreman-all-jobs" href="#/jobs">All jobs <span aria-hidden="true">↗</span></a></div>

@@ -30,6 +30,9 @@ public final class Foreman implements AutoCloseable {
         this.store = store; this.actions = actions;
         try {
             recoveries = actions == null ? null : new Recoveries(store, actions);
+            ObjectNode settings = store.get("setting", "foreman_settings");
+            if (settings == null) appServer.configure("gpt-6.1-terra", "medium");
+            else appServer.configure(settings.required("model").asText(), settings.required("effort").asText());
             ObjectNode state = store.get("setting", "foreman_thread");
             if (state != null) {
                 threadId = state.path("id").asText(null);
@@ -41,8 +44,28 @@ public final class Foreman implements AutoCloseable {
         } catch (Exception e) { throw new IllegalStateException("Could not load Foreman thread", e); }
     }
 
+    ObjectNode settings() throws Exception {
+        ArrayNode models = appServer.models();
+        return appServer.configuration().set("models", models);
+    }
+
+    synchronized ObjectNode configure(String model, String effort) throws Exception {
+        if (busy) throw new IllegalArgumentException("Foreman is still responding");
+        for (JsonNode option : appServer.models()) {
+            if (!model.equals(option.path("id").asText())) continue;
+            for (JsonNode level : option.path("efforts")) {
+                if (!effort.equals(level.asText())) continue;
+                ObjectNode settings = JSON.createObjectNode().put("model", model).put("effort", effort);
+                store.put("setting", "foreman_settings", settings);
+                appServer.configure(model, effort);
+                return settings;
+            }
+        }
+        throw new IllegalArgumentException("Unsupported Foreman model or reasoning effort");
+    }
+
     public synchronized ObjectNode get() {
-        ObjectNode result = JSON.createObjectNode();
+        ObjectNode result = appServer.configuration();
         ArrayNode messages = result.putArray("messages");
         try {
             var history = store.list("foreman_message").reversed();
@@ -380,7 +403,13 @@ public final class Foreman implements AutoCloseable {
             contextHandoffPending = false;
             // Persist before the turn so a failed response can resume the same thread.
             saveThreadState();
-            String output = appServer.turn(prompt);
+            ObjectNode runtime = appServer.configuration();
+            runtime.set("allowed_azure_read_tools", appServer.azureTools());
+            String output = appServer.turn("Your current Foreman configuration for this turn: " + runtime
+                    + "\nUse this for questions about yourself, even if prior messages differ. "
+                    + "You have read-only local shell access and Codex memory. Plugins, apps and subagents are disabled. "
+                    + "Job agents listed in context run separately. Users can change your model and reasoning effort beside Context.\n"
+                    + prompt);
             int start = output.indexOf('{');
             int end = output.lastIndexOf('}');
             if (start < 0 || end < start) throw new IllegalStateException("Codex returned invalid JSON");

@@ -2,6 +2,7 @@ package darkm;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -22,26 +23,54 @@ public final class CodexAppServer implements AutoCloseable {
     private volatile long contextTokens = -1;
     private volatile long modelContextWindow = -1;
     private final boolean allowAzureReads;
+    private volatile ObjectNode configuration = JSON.createObjectNode().put("model", "gpt-6-luna").put("effort", "xhigh");
+    private volatile ArrayNode azureTools = JSON.createArrayNode();
 
     public CodexAppServer() { this(true); }
     CodexAppServer(boolean allowAzureReads) { this.allowAzureReads = allowAzureReads; }
 
-    public String open(String resumeThreadId) throws Exception {
+    public synchronized void configure(String model, String effort) {
+        configuration = JSON.createObjectNode().put("model", model).put("effort", effort);
+    }
+
+    public ObjectNode configuration() { return configuration.deepCopy(); }
+    public JsonNode azureTools() { return azureTools.deepCopy(); }
+
+    public synchronized ArrayNode models() throws Exception {
+        ensureStarted();
+        ArrayNode models = JSON.createArrayNode();
+        ObjectNode params = JSON.createObjectNode();
+        while (true) {
+            JsonNode page = request("model/list", params);
+            for (JsonNode entry : page.required("data")) {
+                ArrayNode efforts = models.addObject().put("id", entry.required("model").asText()).putArray("efforts");
+                for (JsonNode option : entry.required("supportedReasoningEfforts")) {
+                    efforts.add(option.required("reasoningEffort").asText());
+                }
+            }
+            if (!page.hasNonNull("nextCursor")) return models;
+            params.put("cursor", page.get("nextCursor").asText());
+        }
+    }
+
+    public synchronized String open(String resumeThreadId) throws Exception {
         if (process != null && process.isAlive() && resumeThreadId != null && resumeThreadId.equals(threadId)) {
             enableThreadMemory();
             return threadId;
         }
         ensureStarted();
-        ObjectNode params = JSON.createObjectNode().put("model", "gpt-6-luna").put("approvalPolicy", "never").put("sandbox", "read-only");
+        ObjectNode params = JSON.createObjectNode().put("model", configuration.get("model").asText()).put("approvalPolicy", "never").put("sandbox", "read-only");
         // Codex merges MCP settings, so an empty map leaves the user's servers enabled.
         JsonNode servers = request("config/read", JSON.createObjectNode()).required("config").required("mcp_servers");
         ObjectNode overrides = params.putObject("config").putObject("mcp_servers");
+        ArrayNode tools = JSON.createArrayNode();
         servers.fieldNames().forEachRemaining(name -> {
             ObjectNode server = overrides.putObject(name);
             if (allowAzureReads && name.equals("AzureDevOps")) {
-                server.putArray("enabled_tools").add("core_list_projects").add("wit_work_item").add("wit_query")
+                tools.add("core_list_projects").add("wit_work_item").add("wit_query")
                         .add("search_workitem").add("search_code").add("repo_repository").add("repo_file")
                         .add("repo_branch").add("repo_search_commits").add("repo_pull_request").add("repo_pull_request_thread");
+                server.set("enabled_tools", tools);
             } else server.put("enabled", false);
         });
         if (resumeThreadId != null && !resumeThreadId.isBlank()) {
@@ -55,6 +84,7 @@ public final class CodexAppServer implements AutoCloseable {
             modelContextWindow = -1;
         }
         if (threadId == null || threadId.isBlank()) throw new IllegalStateException("Codex did not return a thread id");
+        azureTools = tools;
         enableThreadMemory();
         return threadId;
     }
@@ -66,11 +96,10 @@ public final class CodexAppServer implements AutoCloseable {
         memoryEnabledThreadId = threadId;
     }
 
-    public String turn(String prompt) throws Exception {
+    public synchronized String turn(String prompt) throws Exception {
         if (threadId == null || threadId.isBlank()) throw new IllegalStateException("Open a Codex thread first");
         long id = ++nextId;
-        ObjectNode params = JSON.createObjectNode().put("threadId", threadId).put("model", "gpt-6-luna")
-                .put("effort", "xhigh").put("approvalPolicy", "never");
+        ObjectNode params = configuration().put("threadId", threadId).put("approvalPolicy", "never");
         if (!allowAzureReads) params.putObject("sandboxPolicy").put("type", "readOnly").put("networkAccess", false);
         params.putArray("input").addObject().put("type", "text").put("text", prompt);
         send(id, "turn/start", params);

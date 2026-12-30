@@ -46,6 +46,10 @@ public final class Main {
         Statistics statistics = new Statistics(store);
         ObjectMapper json = new ObjectMapper();
         WebServer server = new WebServer(port, web, store, (method, path, query, body) -> {
+            if (path.equals("/api/foreman/settings")) {
+                if (method.equals("GET")) return WebServer.Response.ok(foreman.settings());
+                if (method.equals("POST")) return WebServer.Response.ok(foreman.configure(body.path("model").asText(), body.path("effort").asText()));
+            }
             if (method.equals("POST") && path.equals("/api/foreman/shift-change"))
                 return WebServer.Response.ok(foreman.shiftChange());
             if (method.equals("POST") && path.equals("/api/foreman/decision"))
