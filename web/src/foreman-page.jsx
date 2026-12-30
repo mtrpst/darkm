@@ -208,6 +208,8 @@ export function ForemanPage({ role }) {
           {Object.entries(proposals).map(([id, action]) => <article className="foreman-proposal foreman-message" key={id}>
             <div className="foreman-proposal-head"><span className="foreman-approval-icon"><ShieldCheck aria-hidden="true"/></span><div><span className="foreman-section-label">{action.stale ? "OUT OF DATE" : "READY FOR YOUR APPROVAL"}</span><strong>{action.type === "retry" ? `Retry ${action.job_id} from ${action.step}` : `${action.provider === "azure_devops" ? `Azure DevOps · ${action.project}/${action.repo}` : action.repo} · ${action.pipeline}`}</strong></div></div>
             {action.work_item_number && <div className="foreman-work-item">Work item #{action.work_item_number}</div>}
+            {action.type === "start" && action.model && <div>Model: {action.model}</div>}
+            {action.type === "start" && action.effort && <div>Reasoning effort: {action.effort}</div>}
             <p>{action.type === "retry" ? action.feedback : action.task}</p>
             {action.stale && <p>{action.error || "This proposal needs review before it can be approved."}</p>}
             <div className="foreman-proposal-actions"><button className="foreman-approve" disabled={busy || action.stale} onClick={() => decide(id, true)}>{action.type === "retry" ? "Approve retry" : "Approve and start"}</button>{action.stale && <button disabled={busy} onClick={() => reviewItem("proposal", id)}>Ask Foreman to review</button>}<button className="foreman-dismiss" disabled={busy} onClick={() => decide(id, false)}>Dismiss</button></div>

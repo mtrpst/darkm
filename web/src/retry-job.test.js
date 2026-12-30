@@ -44,6 +44,30 @@ const ticket = (id, state, extra = {}) => ({
 });
 const refusal = "step publish: GitHub rejected the push: ! [remote rejected] HEAD -> darkm/t_2 (refusing to allow a GitHub App to create or update workflow `.github/workflows/ci.yml` without `workflows` permission)";
 
+test("selecting a pipeline created in the editor shows its steps", { timeout: 30000 }, async context => {
+  const env = await setup(context, {
+    url: "http://localhost/#/new",
+    fetchImpl: async url => {
+      if (url === "/api/v1/pipelines") return reply(200, { default: "ship", pipelines: [
+        { name: "ship", steps: [{ name: "code", agents: [] }] },
+        { name: "custom", steps: [{ id: "review", name: "Review", type: "agent", agent: "reviewer" }] },
+      ] });
+      if (url === "/api/v1/repositories") return reply(200, { repositories: ["example/app"] });
+      if (url === "/api/v1/runners") return reply(200, { runners: [] });
+      return reply(404, { error: `unexpected ${url}` });
+    },
+  });
+  const { NewJobPage } = await env.server.ssrLoadModule("/src/new-job-page.jsx");
+  await env.render(React.createElement(NewJobPage, { onSignedOut: () => {} }));
+  await eventually(() => assert.ok(document.querySelector('#new-job-pipeline option[value="custom"]')));
+  await act(async () => {
+    const select = document.querySelector("#new-job-pipeline");
+    select.value = "custom";
+    select.dispatchEvent(new window.Event("change", { bubbles: true }));
+  });
+  assert.match(document.querySelector(".preset-steps").textContent, /Review/);
+});
+
 test("only failed cards get Retry as new job, and a permission rejection disables it with a tooltip", { timeout: 30000 }, async context => {
   const tickets = [ticket("t_ok", "done"), ticket("t_fail", "failed"), ticket("t_perm", "failed")];
   const details = {

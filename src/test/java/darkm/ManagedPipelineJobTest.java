@@ -75,6 +75,11 @@ class ManagedPipelineJobTest {
             request.putObject("vars").put("repo", "owner/test");
             String id = jobs.start(request).path("id").asText();
             waitForState(store, id, "waiting");
+            ObjectNode waiting = store.get("job", id);
+            Path plan = directory.resolve("state/jobs").resolve(id).resolve(waiting.path("work_directory").asText()).resolve("control/spec.md");
+            Files.writeString(plan, "Review this plan");
+            ObjectNode detail = (ObjectNode) jobs.handle("GET", "/api/v1/tickets/" + id, Map.of(), json.createObjectNode()).body();
+            assertEquals("Review this plan", detail.path("ticket").path("gate").path("plan").asText());
             ((ObjectNode) definition.path("steps").get(2)).put("run", "touch changed");
             library.save(pipeline, definition);
             library.publish(pipeline);

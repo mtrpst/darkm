@@ -7,7 +7,7 @@ export const outputLimit = 64 * 1024;
 // A step begins at step.started. Runs from before the steps runner marked
 // their stages with stage.started and "name=<name> kind=<kind>".
 function stepName(event) {
-  if (event.type === "step.started") return /^name=(.*)$/.exec(event.message || "")?.[1] || "step";
+  if (event.type === "step.started" || event.type === "step.running") return /^name=(.*)$/.exec(event.message || "")?.[1] || "step";
   if (event.type === "stage.started") return /^name=(.*) kind=\w+$/.exec(event.message || "")?.[1] || "stage";
   return null;
 }
@@ -259,6 +259,10 @@ export function stitchExecution(runs = [], eventsByRun = {}, { ticket = null, en
     const nextBoundaryAt = !isLast ? (runs[index + 1].started_at || "") : nextExecutionStartedAt;
     const runEvents = eventsByRun[run.id] || [];
     const runSteps = steps(runEvents, run.stages || [], run.status);
+    if (isLatest && isLast && run.status === "waiting" && ticket?.graph_state?.reason === "approval" && ticket?.gate?.step
+      && !runSteps.some(step => step.name === ticket.gate.step && step.state === "waiting")) {
+      runSteps.push({ name: ticket.gate.step, kind: "gate", state: "waiting", output: "" });
+    }
 
     if (isContinuation) {
       const checkoutStep = runSteps.find(step => step.name === "checkout");

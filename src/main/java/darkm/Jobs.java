@@ -107,6 +107,9 @@ public final class Jobs implements LocalWorkers.Listener, GraphWorkers.Listener,
             if (pipeline == null) throw new IllegalArgumentException("Unknown pipeline: " + pipelineName);
             String harness = request.path("harness").asText(pipeline.path("harness").asText("codex"));
             if (!harness.isBlank() && !harness.equals("codex")) throw new IllegalArgumentException("Only Codex is supported");
+            String effort = request.path("effort").asText("");
+            if (!effort.isBlank() && !List.of("none", "minimal", "low", "medium", "high", "xhigh").contains(effort))
+                throw new IllegalArgumentException("Unsupported reasoning effort: " + effort);
             String repo = request.path("vars").path("repo").asText();
             String provider = request.path("provider").asText("github").trim();
             if (provider.isBlank()) provider = "github";
@@ -161,7 +164,7 @@ public final class Jobs implements LocalWorkers.Listener, GraphWorkers.Listener,
                 job.set("graph_state", new PipelineGraph(pipeline).initialState());
             }
             job.set("vars", variables.deepCopy());
-            for (String field : List.of("base_branch", "harness", "model")) if (request.hasNonNull(field)) job.set(field, request.get(field));
+            for (String field : List.of("base_branch", "harness", "model", "effort")) if (request.hasNonNull(field)) job.set(field, request.get(field));
             job.set("request", request.deepCopy());
             store.put("job", id, job);
             queue(job, 0);
@@ -237,6 +240,7 @@ public final class Jobs implements LocalWorkers.Listener, GraphWorkers.Listener,
         environment.put("DARKM_BRANCH", job.path("branch").asText());
         environment.put("DARKM_PROMPT", prompt);
         environment.put("DARKM_WORK_ITEM_NUMBER", workItem);
+        environment.put("DARKM_REASONING_EFFORT", job.path("request").path("effort").asText("xhigh"));
         environment.put("DARKM_AUTO_MERGE", Boolean.toString(autoMerge(job)));
         String base = job.path("request").path("base_branch").asText("");
         environment.put("DARKM_BASE_BRANCH", base);
@@ -316,6 +320,15 @@ public final class Jobs implements LocalWorkers.Listener, GraphWorkers.Listener,
         ObjectNode job = store.get("job", parts[0]);
         if (job == null) return null;
         if (parts.length == 1 && method.equals("GET")) {
+            if (job.path("state").asText().equals("waiting") && job.path("gate").isObject()
+                    && (!job.has("graph_state") || job.path("gate").path("reason").asText().equals("approval"))) {
+                Path plan = jobDirectory(job).resolve("control/spec.md");
+                if (Files.isRegularFile(plan, java.nio.file.LinkOption.NOFOLLOW_LINKS) && Files.size(plan) <= 65536) {
+                    String content = Files.readString(plan);
+                    ObjectNode gate = (ObjectNode) job.path("gate");
+                    if (!content.equals(gate.path("details").asText())) gate.put("plan", content);
+                }
+            }
             ObjectNode result = JSON.createObjectNode(); result.set("ticket", job);
             result.putArray("entries").addObject().put("kind", "request").put("body", job.path("prompt").asText()).put("created_at", job.path("created_at").asText());
             ArrayNode runs = result.putArray("runs");

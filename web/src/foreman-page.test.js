@@ -16,7 +16,7 @@ test("Foreman uses Codex memory and keeps job approval", { timeout: 30000 }, asy
     model: "gpt-6.1-terra", effort: "medium",
     messages: [],
     contextUsage: { usedTokens: 48000, windowTokens: 128000, percent: 38 },
-    proposals: { job1: { type: "start", repo: "owner/repo", pipeline: "default", task: "Build the requested change" } },
+    proposals: { job1: { type: "start", repo: "owner/repo", pipeline: "default", task: "Build the requested change", model: "test-model", effort: "high" } },
     questions: [{ id: "q1", text: "Which acceptance criteria?", job_id: "job3" }],
     gates: [{ id: "g1", job_id: "job4", run_id: "run4", gate: { index: 2, waiting_since: "2026-12-28T00:00:00Z", message: "Review changes" } }],
     recoveries: [
@@ -92,6 +92,8 @@ test("Foreman uses Codex memory and keeps job approval", { timeout: 30000 }, asy
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   await act(async () => root.render(React.createElement(ForemanPage, { role: "admin" })));
   for (let i = 0; i < 60 && !document.querySelector(".foreman-message button"); i++) await act(() => new Promise(resolve => setTimeout(resolve, 20)));
+  assert.match(document.querySelector(".foreman-inbox").textContent, /Model: test-model/);
+  assert.match(document.querySelector(".foreman-inbox").textContent, /Reasoning effort: high/);
 
   assert.match(document.body.textContent, /Codex saves stable preferences in its local memory/);
   assert.match(document.body.textContent, /Build the requested change/);

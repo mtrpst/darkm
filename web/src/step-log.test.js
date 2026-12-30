@@ -2,6 +2,24 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { executionDuration, gateDecisionNote, groupExecutions, latestAction, noStepsNote, outputLimit, pipeline, pollEvents, runSpend, spend, stepTime, steps, stitchExecution } from "./step-log.js";
 
+test("graph approval keeps later steps pending and shows saved step output", () => {
+  const run = { id: "run", status: "waiting", stages: [
+    { name: "Investigate", state: "succeeded" }, { name: "Plan", state: "succeeded" },
+  ] };
+  const events = [
+    { type: "step.running", message: "name=Investigate" },
+    { type: "process.output", encoding: "base64", data: btoa("Investigation\n") },
+    { type: "step.running", message: "name=Plan" },
+    { type: "process.output", encoding: "base64", data: btoa("Plan to review\n") },
+  ];
+  const ticket = { state: "waiting", graph_state: { reason: "approval" }, gate: { step: "Approve plan" } };
+  const result = stitchExecution([run], { run: events }, { ticket, isLatest: true });
+  assert.equal(result.status, "waiting");
+  assert.equal(result.list.find(step => step.name === "Plan").output, "Plan to review\n");
+  assert.equal(result.list.find(step => step.name === "Approve plan").state, "waiting");
+  assert.equal(pipeline(["Investigate", "Plan", "Approve plan", "Implement"], result.list, result.status).at(-1).state, "pending");
+});
+
 const output = (text, stream = "stdout") => ({ type: "process.output", stream, encoding: "base64", data: Buffer.from(text).toString("base64") });
 const started = name => ({ type: "step.started", message: `name=${name}`, time: "2026-11-17T21:24:57Z" });
 
