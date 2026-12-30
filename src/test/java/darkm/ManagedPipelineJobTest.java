@@ -57,6 +57,7 @@ class ManagedPipelineJobTest {
 
     @Test void approvalResumesTheOriginallyPublishedGraph() throws Exception {
         Files.createDirectories(directory.resolve("factory/pipelines"));
+        writeCheckoutScript();
         Files.writeString(directory.resolve("config.yaml"), "server:\n  factory: factory\n  local_workers: 1\ngithub:\n  repositories: [owner/test]\n");
         Files.writeString(directory.resolve("runner.yaml"), "slots: 1\n");
         DarkMConfig config = DarkMConfig.load(directory.resolve("config.yaml"), Path.of("runner.yaml"));
@@ -135,6 +136,7 @@ class ManagedPipelineJobTest {
 
     @Test void pullRequestIsVisibleAtFinalApproval() throws Exception {
         Files.createDirectories(directory.resolve("factory/pipelines"));
+        writeCheckoutScript();
         Files.writeString(directory.resolve("config.yaml"), "server:\n  factory: factory\n  local_workers: 1\ngithub:\n  repositories: [owner/test]\n");
         Files.writeString(directory.resolve("runner.yaml"), "slots: 1\n");
         DarkMConfig config = DarkMConfig.load(directory.resolve("config.yaml"), Path.of("runner.yaml"));
@@ -160,6 +162,14 @@ class ManagedPipelineJobTest {
             assertTrue(run.path("stages").toString().contains("Publish"));
             assertTrue(store.events(run.path("id").asText(), 0).stream().anyMatch(event -> event.path("type").asText().equals("step.running")));
         }
+    }
+
+    private void writeCheckoutScript() throws Exception {
+        Path scripts = directory.resolve("factory/scripts");
+        Files.createDirectories(scripts);
+        Path script = scripts.resolve("checkout.sh");
+        Files.writeString(script, "#!/bin/sh\nset -e\ngit init -q -b \"$DARKM_BRANCH\"\ngit remote add origin https://github.com/owner/test.git\n");
+        script.toFile().setExecutable(true);
     }
 
     private void waitForState(Store store, String id, String expected) throws Exception {

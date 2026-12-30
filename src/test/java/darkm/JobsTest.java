@@ -166,10 +166,10 @@ class JobsTest {
         Files.createDirectories(directory.resolve("bin"));
         Files.writeString(directory.resolve("config.yaml"), "server:\n  factory: factory\n  local_workers: 1\ngithub:\n  repositories: [owner/test]\n");
         Files.writeString(directory.resolve("runner.yaml"), "slots: 1\n");
-        Files.writeString(directory.resolve("factory/pipelines/default.yaml"), "steps:\n  - name: implement\n    agent: implement\n");
+        Files.writeString(directory.resolve("factory/pipelines/default.yaml"), "steps:\n  - name: checkout\n    run: 'git init -q -b \"$DARKM_BRANCH\"; git remote add origin \"https://github.com/$DARKM_REPO\"'\n  - name: implement\n    agent: implement\n");
         Files.writeString(directory.resolve("factory/prompts/rules.md"), "Factory rules\n");
         Path codex = directory.resolve("bin/codex");
-        Files.writeString(codex, "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$DARKM_DIR/arguments.txt\"\ncat > \"$DARKM_DIR/received.txt\"\n");
+        Files.writeString(codex, "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$DARKM_DIR/arguments.txt\"\ncat > \"$DARKM_DIR/received.txt\"\nprintf completed > \"$DARKM_AGENT_STATUS_FILE\"\n");
         codex.toFile().setExecutable(true);
         Files.writeString(directory.resolve("factory/agents/implement.md"), "---\nharness: codex\ncommand: " + codex + "\n---\nAgent instructions\n");
         DarkMConfig config = DarkMConfig.load(directory.resolve("config.yaml"), Path.of("runner.yaml"));
@@ -234,7 +234,7 @@ class JobsTest {
         Files.writeString(directory.resolve("factory/pipelines/default.yaml"), """
                 steps:
                   - name: checkout
-                    run: echo checkout >> checkouts
+                    run: 'git init -q -b "$DARKM_BRANCH"; git remote get-url origin >/dev/null 2>&1 || git remote add origin "https://github.com/$DARKM_REPO"; echo checkout >> checkouts'
                   - name: approve-spec
                     gate:
                       message: Approve the plan?
@@ -260,6 +260,7 @@ class JobsTest {
                   grep -qx "Azure Boards work item number: $DARKM_WORK_ITEM_NUMBER"
                   printf '#%s: finish change\\n' "$DARKM_WORK_ITEM_NUMBER" > commit
                 fi
+                printf completed > "$DARKM_AGENT_STATUS_FILE"
                 """);
         fake.toFile().setExecutable(true);
         Files.writeString(directory.resolve("factory/agents/implement.md"), "---\nharness: codex\ncommand: " + fake + "\n---\nImplement\n");
@@ -307,6 +308,8 @@ class JobsTest {
         Files.writeString(directory.resolve("runner.yaml"), "slots: 1\n");
         Files.writeString(directory.resolve("factory/pipelines/default.yaml"), """
                 steps:
+                  - name: checkout
+                    run: 'git init -q -b "$DARKM_BRANCH"; git remote get-url origin >/dev/null 2>&1 || git remote add origin "https://github.com/$DARKM_REPO"'
                   - name: spec
                     agent: spec
                   - name: approve
@@ -332,6 +335,7 @@ class JobsTest {
                       darkm return 'Clarify the target' 'The target is ambiguous'
                     fi ;;
                 esac
+                [ -f "$DARKM_AGENT_STATUS_FILE" ] || printf completed > "$DARKM_AGENT_STATUS_FILE"
                 """);
         fake.toFile().setExecutable(true);
         for (String name : new String[]{"spec", "implement"}) {

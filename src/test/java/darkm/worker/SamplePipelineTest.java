@@ -25,7 +25,7 @@ class SamplePipelineTest {
         scripts.resolve("review.sh").toFile().setExecutable(true);
         Files.writeString(control.resolve("review.json"), "{\"verdict\":\"accepted\"}");
         Path fakeAgent = directory.resolve("fake-agent");
-        executable(fakeAgent, "#!/bin/sh\ncat >/dev/null\nif [ -f \"$DARKM_DIR/write-review\" ]; then printf '%s' '{\"verdict\":\"accepted\"}' > \"$DARKM_DIR/review.json\"; fi\n");
+        executable(fakeAgent, "#!/bin/sh\ncat >/dev/null\nif [ -f \"$DARKM_DIR/write-review\" ]; then printf '%s' '{\"verdict\":\"accepted\"}' > \"$DARKM_DIR/review.json\"; fi\nprintf completed > \"$DARKM_AGENT_STATUS_FILE\"\n");
         ObjectNode graph = json.createObjectNode().put("start", "review");
         ObjectNode review = sampleStep("review").deepCopy();
         review.putObject("outcomes").putNull("accepted");
@@ -85,7 +85,7 @@ class SamplePipelineTest {
 
     @Test void blockedIntegrationShowsLastExplanationAtAttemptLimit() throws Exception {
         Path fakeAgent = directory.resolve("fake-agent");
-        executable(fakeAgent, "#!/bin/sh\ncat >/dev/null\necho 'Conflict in shared.txt needs a decision'\nprintf blocked > \"$DARKM_OUTCOME_FILE\"\n");
+        executable(fakeAgent, "#!/bin/sh\ncat >/dev/null\necho 'Conflict in shared.txt needs a decision'\nprintf blocked > \"$DARKM_OUTCOME_FILE\"\nprintf completed > \"$DARKM_AGENT_STATUS_FILE\"\n");
         JsonNode graph = json.readTree("""
                 {"start":"integrate","steps":[{"id":"integrate","type":"agent","agent":"integrator","maxAttempts":2,"outcomes":{"blocked":"integrate","integrated":null}}]}
                 """);

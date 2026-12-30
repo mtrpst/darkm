@@ -16,6 +16,7 @@ class PipelineFlowTest {
 
     @Test void jobRunsParallelWorkReviewCorrectionAndBothApprovals() throws Exception {
         Files.createDirectories(directory.resolve("factory/pipelines"));
+        createCheckout();
         Files.writeString(directory.resolve("config.yaml"), "server:\n  factory: factory\n  local_workers: 2\ngithub:\n  repositories: [owner/test]\n");
         Files.writeString(directory.resolve("runner.yaml"), "slots: 2\n");
         DarkMConfig config = DarkMConfig.load(directory.resolve("config.yaml"), directory.resolve("runner.yaml"));
@@ -66,6 +67,7 @@ class PipelineFlowTest {
     @EnabledIfEnvironmentVariable(named = "DARKM_REAL_AGENT_TEST", matches = "1")
     void completeJobUsesRealAgentToResolveConflict() throws Exception {
         Files.createDirectories(directory.resolve("factory/pipelines"));
+        createCheckout();
         Files.createDirectories(directory.resolve("factory/agents"));
         Files.writeString(directory.resolve("factory/agents/integrator.md"), """
                 ---
@@ -119,6 +121,14 @@ class PipelineFlowTest {
             }
             assertEquals("pr_ready", job.path("state").asText());
         }
+    }
+
+    private void createCheckout() throws Exception {
+        Path scripts = directory.resolve("factory/scripts");
+        Files.createDirectories(scripts);
+        Path checkout = scripts.resolve("checkout.sh");
+        Files.writeString(checkout, "#!/bin/sh\nset -e\ngit init -q -b \"$DARKM_BRANCH\"\ngit remote add origin \"https://github.com/$DARKM_REPO\"\n");
+        checkout.toFile().setExecutable(true);
     }
 
     private ObjectNode waitForGate(Store store, String id, String gate) throws Exception {

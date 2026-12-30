@@ -17,8 +17,11 @@ steps:
   - name: implement
     agent: implement
 
-  # Pushes the branch, then runs agents/publish.md to open the pull request.
-  # A push GitHub rejects fails the job. A job with no commits pushes nothing.
+  - name: review
+    run: review.sh
+
+  # The publish agent prepares the pull request; DarkM checks and pushes it.
+  # A job with no commits pushes nothing.
   - name: publish
     timeout: 10m
     run: publish.sh

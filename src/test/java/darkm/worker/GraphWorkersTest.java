@@ -17,6 +17,107 @@ import static org.junit.jupiter.api.Assertions.*;
 class GraphWorkersTest {
     @TempDir Path directory;
 
+    @Test void jobChecksOutAndVerifiesWorkspaceBeforeRunning() throws Exception {
+        Path workspace = directory.resolve("work");
+        Path control = directory.resolve("control");
+        Files.createDirectories(control.resolve("scripts"));
+        Path checkout = control.resolve("scripts/checkout.sh");
+        Files.writeString(checkout, "#!/bin/sh\nset -e\ngit init -q -b \"$DARKM_BRANCH\"\ngit remote add origin https://github.com/owner/repo.git\n");
+        checkout.toFile().setExecutable(true);
+        var graph = new ObjectMapper().readTree("""
+                {"start":"one","steps":[{"id":"one","type":"command","run":"touch ran"}]}
+                """);
+        CountDownLatch done = new CountDownLatch(1);
+        AtomicReference<String> result = new AtomicReference<>();
+        try (GraphWorkers workers = new GraphWorkers(1, new GraphWorkers.Listener() {
+            public void stateChanged(String id, ObjectNode value) {}
+            public void output(String id, String line) {}
+            public void finished(String id, String status, String message) { result.set(status + ":" + message); done.countDown(); }
+        })) {
+            workers.submit(new GraphWorkers.Run("job", workspace, control, graph, new PipelineGraph(graph).initialState(), Map.of(),
+                    Map.of("PATH", "/usr/bin:/bin", "DARKM_JOB_ID", "job", "DARKM_REPO", "owner/repo", "DARKM_BRANCH", "dev/mart/job"), 10000));
+            assertTrue(done.await(10, TimeUnit.SECONDS));
+            assertEquals("completed:", result.get());
+            assertTrue(Files.exists(workspace.resolve("ran")));
+        }
+    }
+
+    @Test void resumeDoesNotUseParentRepositoryWhenCheckoutIsMissing() throws Exception {
+        Path parent = directory.resolve("parent");
+        Files.createDirectories(parent);
+        git(parent, "init", "-b", "dev/mart/job");
+        Path workspace = parent.resolve("workspace");
+        Files.createDirectories(workspace);
+        var graph = new ObjectMapper().readTree("""
+                {"start":"one","steps":[{"id":"one","type":"command","run":"touch should-not-run"}]}
+                """);
+        ObjectNode state = new PipelineGraph(graph).initialState();
+        state.putObject("stepProgress").put("previous", "completed");
+        AtomicReference<String> result = new AtomicReference<>();
+        try (GraphWorkers workers = new GraphWorkers(1, new GraphWorkers.Listener() {
+            public void stateChanged(String id, ObjectNode value) {}
+            public void output(String id, String line) {}
+            public void finished(String id, String status, String message) { result.set(status + ":" + message); }
+        })) {
+            workers.submit(new GraphWorkers.Run("job", workspace, directory.resolve("control"), graph, state, Map.of(),
+                    Map.of("PATH", "/usr/bin:/bin", "DARKM_JOB_ID", "job", "DARKM_REPO", "owner/repo", "DARKM_BRANCH", "dev/mart/job"), 10000));
+            assertTrue(result.get().contains("checkout is missing"));
+            assertFalse(Files.exists(workspace.resolve("should-not-run")));
+        }
+    }
+
+    @Test void explicitCheckoutRunsOnceAsAGraphStep() throws Exception {
+        Path workspace = directory.resolve("work");
+        Path control = directory.resolve("control");
+        Files.createDirectories(control.resolve("scripts"));
+        Path checkout = control.resolve("scripts/checkout.sh");
+        Files.writeString(checkout, "#!/bin/sh\nset -e\nprintf x >> \"$DARKM_DIR/checkout-count\"\ngit init -q -b \"$DARKM_BRANCH\"\ngit remote add origin https://github.com/owner/repo.git\n");
+        checkout.toFile().setExecutable(true);
+        var graph = new ObjectMapper().readTree("""
+                {"start":"checkout","steps":[
+                  {"id":"checkout","type":"command","run":"checkout.sh","next":"work"},
+                  {"id":"work","type":"command","run":"touch ran"}]}
+                """);
+        CountDownLatch done = new CountDownLatch(1);
+        AtomicReference<ObjectNode> saved = new AtomicReference<>();
+        AtomicReference<String> result = new AtomicReference<>();
+        try (GraphWorkers workers = new GraphWorkers(1, new GraphWorkers.Listener() {
+            public void stateChanged(String id, ObjectNode value) { saved.set(value); }
+            public void output(String id, String line) {}
+            public void finished(String id, String status, String message) { result.set(status + ":" + message); done.countDown(); }
+        })) {
+            workers.submit(new GraphWorkers.Run("job", workspace, control, graph, new PipelineGraph(graph).initialState(), Map.of(),
+                    Map.of("PATH", "/usr/bin:/bin", "DARKM_JOB_ID", "job", "DARKM_REPO", "owner/repo", "DARKM_BRANCH", "dev/mart/job"), 10000));
+            assertTrue(done.await(10, TimeUnit.SECONDS));
+            assertEquals("completed:", result.get());
+            assertEquals("x", Files.readString(control.resolve("checkout-count")));
+            assertEquals("completed", saved.get().path("stepProgress").path("checkout").asText());
+            assertTrue(Files.exists(workspace.resolve("ran")));
+        }
+    }
+
+    @Test void jobRejectsCheckoutOnAnotherBranch() throws Exception {
+        Path workspace = directory.resolve("work");
+        Files.createDirectories(workspace);
+        git(workspace, "init", "-b", "dev/mart/other");
+        git(workspace, "remote", "add", "origin", "https://github.com/owner/repo.git");
+        var graph = new ObjectMapper().readTree("""
+                {"start":"one","steps":[{"id":"one","type":"command","run":"touch should-not-run"}]}
+                """);
+        AtomicReference<String> result = new AtomicReference<>();
+        try (GraphWorkers workers = new GraphWorkers(1, new GraphWorkers.Listener() {
+            public void stateChanged(String id, ObjectNode value) {}
+            public void output(String id, String line) {}
+            public void finished(String id, String status, String message) { result.set(status + ":" + message); }
+        })) {
+            workers.submit(new GraphWorkers.Run("job", workspace, directory.resolve("control"), graph,
+                    new PipelineGraph(graph).initialState(), Map.of(),
+                    Map.of("PATH", "/usr/bin:/bin", "DARKM_JOB_ID", "job", "DARKM_REPO", "owner/repo", "DARKM_BRANCH", "dev/mart/job"), 10000));
+            assertTrue(result.get().contains("wrong branch"));
+            assertFalse(Files.exists(workspace.resolve("should-not-run")));
+        }
+    }
+
     @Test void parallelWorkspacesPreserveDirtyFilesAndReachIntegration() throws Exception {
         Path workspace = directory.resolve("work");
         Files.createDirectories(workspace);

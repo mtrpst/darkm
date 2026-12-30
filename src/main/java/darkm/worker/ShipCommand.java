@@ -36,7 +36,11 @@ public final class ShipCommand {
     }
 
     private static ObjectNode read(String filename) throws IOException {
-        Path file = CONTROL.resolve(filename);
+        return read(CONTROL, filename);
+    }
+
+    private static ObjectNode read(Path control, String filename) throws IOException {
+        Path file = control.resolve(filename);
         if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > 65536) {
             throw new IOException("Missing or invalid " + filename);
         }
@@ -177,6 +181,44 @@ public final class ShipCommand {
         String branch = System.getenv().getOrDefault("DARKM_BRANCH", "");
         String base = System.getenv().getOrDefault("DARKM_BASE_BRANCH", "");
         String workItem = System.getenv().getOrDefault("DARKM_WORK_ITEM_NUMBER", "");
+        String provider = System.getenv().getOrDefault("DARKM_PROVIDER", "github");
+        Path workspace = CONTROL.toAbsolutePath().normalize().getParent().resolve("workspace");
+        validateWorkspace(workspace, Path.of("").toAbsolutePath(), provider, repository, branch,
+                System.getenv().getOrDefault("DARKM_REPO_URL", ""));
+        requireAcceptedReview(CONTROL);
+        String baseRef = base.isBlank() ? "origin/HEAD" : "origin/" + base;
+        if (provider.equals("azure_devops")) command("azure-git", "fetch", "origin");
+        else command("git", "fetch", "origin");
+        validateChanges(workspace, baseRef);
+        if (provider.equals("azure_devops")) command("azure-git", "push", "-u", "origin", "HEAD");
+        else command("git", "push", "-u", "origin", "HEAD");
+        if (provider.equals("github")) {
+            JsonNode existing = JSON.readTree(command("gh", "pr", "list", "--repo", repository, "--head", branch,
+                    "--state", "open", "--json", "number,url"));
+            String url;
+            if (existing.isArray() && !existing.isEmpty()) {
+                JsonNode pr = existing.get(0);
+                command("gh", "pr", "edit", pr.path("number").asText(), "--repo", repository,
+                        "--title", title, "--body-file", bodyFile.toString());
+                url = pr.path("url").asText();
+            } else {
+                List<String> create = new ArrayList<>(List.of("gh", "pr", "create", "--repo", repository,
+                        "--head", branch, "--title", title, "--body-file", bodyFile.toString()));
+                if (!base.isBlank()) create.addAll(List.of("--base", base));
+                String output = command(create.toArray(String[]::new));
+                String prefix = "https://github.com/" + repository + "/pull/";
+                url = output.lines().map(String::strip).filter(line -> line.regionMatches(true, 0, prefix, 0, prefix.length())
+                        && line.substring(prefix.length()).matches("[0-9]+"))
+                        .findFirst().orElse("");
+            }
+            if (url.isBlank()) throw new IOException("GitHub did not return a pull request URL");
+            ObjectNode ship = JSON.createObjectNode().put("provider", "github").put("repository", repository)
+                    .put("url", url).put("head", command("git", "rev-parse", "HEAD").trim());
+            JSON.writeValue(CONTROL.resolve("ship.json").toFile(), ship);
+            Files.writeString(CONTROL.resolve("result.md"), "Opened: " + url + "\n");
+            System.out.println("Opened: " + url);
+            return;
+        }
         AzureDevOps api = new AzureDevOps(System.getenv("DARKM_AZURE_ORGANIZATION"), AzureCli::accessToken);
         JsonNode pullRequest = api.createPullRequest(project, repository, branch, base, title, body, workItem);
         String id = pullRequest.path("pullRequestId").asText();
@@ -189,6 +231,53 @@ public final class ShipCommand {
         JSON.writeValue(CONTROL.resolve("ship.json").toFile(), ship);
         Files.writeString(CONTROL.resolve("result.md"), "Opened: " + url + "\n");
         System.out.println("Opened: " + url);
+    }
+
+    static void validateWorkspace(Path workspace, Path current, String provider, String repository, String branch, String repoUrl)
+            throws IOException, InterruptedException {
+        if (!Set.of("github", "azure_devops").contains(provider) || repository.isBlank() || branch.isBlank())
+            throw new IOException("Missing or invalid job repository or branch");
+        if (!Files.isDirectory(workspace, LinkOption.NOFOLLOW_LINKS) || !current.toRealPath().equals(workspace.toRealPath())
+                || !Path.of(commandAt(workspace, "git", "rev-parse", "--show-toplevel").trim()).toRealPath().equals(workspace.toRealPath()))
+            throw new IOException("Pull request must be created from the job workspace");
+        if (!commandAt(workspace, "git", "branch", "--show-current").trim().equals(branch))
+            throw new IOException("Workspace is not on the job branch");
+        String origin = commandAt(workspace, "git", "remote", "get-url", "origin").trim();
+        String pushOrigin = commandAt(workspace, "git", "remote", "get-url", "--push", "origin").trim();
+        if (!matchesOrigin(origin, provider, repository, repoUrl) || !matchesOrigin(pushOrigin, provider, repository, repoUrl))
+            throw new IOException("Workspace origin does not match the job repository");
+        if (!commandAt(workspace, "git", "status", "--porcelain").isBlank())
+            throw new IOException("Workspace has uncommitted changes");
+    }
+
+    private static boolean matchesOrigin(String origin, String provider, String repository, String repoUrl) {
+        if (provider.equals("github")) {
+            boolean githubOrigin = origin.matches("^https://(?:[^@/]+@)?github\\.com/.+")
+                    || origin.matches("^ssh://git@github\\.com/.+") || origin.matches("^git@github\\.com:.+");
+            String normalized = origin.replaceFirst("^https://(?:[^@/]+@)?github\\.com/", "")
+                    .replaceFirst("^ssh://git@github\\.com/", "").replaceFirst("^git@github\\.com:", "")
+                    .replaceFirst("\\.git$", "");
+            return githubOrigin && normalized.equalsIgnoreCase(repository);
+        }
+        return !repoUrl.isBlank() && origin.equalsIgnoreCase(repoUrl);
+    }
+
+    static void validateChanges(Path workspace, String baseRef) throws IOException, InterruptedException {
+        String ahead = commandAt(workspace, "git", "rev-list", "--count", baseRef + "..HEAD").trim();
+        if (ahead.equals("0") || commandAt(workspace, "git", "diff", "--name-only", baseRef, "HEAD").isBlank())
+            throw new IOException("Job branch has no changes to publish");
+    }
+
+    static void requireAcceptedReview(Path control) throws IOException {
+        if (!read(control, "review.json").path("verdict").asText().equals("accepted"))
+            throw new IOException("Review must be accepted before creating a pull request");
+    }
+
+    private static String commandAt(Path directory, String... args) throws IOException, InterruptedException {
+        Process process = new ProcessBuilder(args).directory(directory.toFile()).redirectErrorStream(true).start();
+        String output = new String(process.getInputStream().readAllBytes());
+        if (process.waitFor() != 0) throw new IOException(output.isBlank() ? "Command failed: " + args[0] : output.strip());
+        return output;
     }
 
     private static String command(String... args) throws IOException, InterruptedException {

@@ -29,6 +29,7 @@ public final class GraphWorkers implements AutoCloseable {
         final ObjectNode state;
         final Map<String, Path> workspaces = new HashMap<>();
         volatile boolean cancelled;
+        boolean initialCheckout;
         final long startedNanos = System.nanoTime();
         final long budget;
         final boolean hasTimeout;
@@ -73,7 +74,29 @@ public final class GraphWorkers implements AutoCloseable {
         if (jobs.putIfAbsent(run.id(), job) != null) throw new IllegalStateException("Run already submitted: " + run.id());
         synchronized (job) {
             job.graph.interrupt(job.state);
-            drive(job);
+            try {
+                if (!run.environment().containsKey("DARKM_JOB_ID")) drive(job);
+                else if (Files.exists(run.workspace().resolve(".git"))) {
+                    verifyWorkspace(run);
+                    drive(job);
+                } else if (!job.state.path("stepProgress").isEmpty()) {
+                    done(job, "failed", "The job checkout is missing; the existing workspace cannot be resumed safely");
+                } else if (startsWithCheckout(run)) {
+                    job.initialCheckout = true;
+                    drive(job);
+                } else {
+                    String checkoutId = run.id() + ":checkout";
+                    active.put(checkoutId, new Active(job, null, run.controlDirectory(), run.workspace(), "", new StringBuilder()));
+                    try {
+                        workers.submit(new LocalWorkers.Run(checkoutId, run.workspace(), run.controlDirectory(),
+                                List.of(new LocalWorkers.Step("checkout", "\"$DARKM_DIR/scripts/checkout.sh\"", null, null, null, 0)),
+                                run.agents(), run.environment(), 0, run.timeoutMillis()));
+                    } catch (RuntimeException e) {
+                        active.remove(checkoutId);
+                        throw e;
+                    }
+                }
+            } catch (Exception e) { done(job, "failed", e.getMessage()); }
         }
     }
 
@@ -114,17 +137,19 @@ public final class GraphWorkers implements AutoCloseable {
 
     private void start(Job job, PipelineGraph.Work work) throws Exception {
         if (job.cancelled) throw new IOException("Run cancelled");
+        if (job.run.environment().containsKey("DARKM_JOB_ID") && !job.initialCheckout) verifyWorkspace(job.run);
         Path workspace = job.run.workspace();
         Path control = job.run.controlDirectory();
+        String parallelBranch = "";
         if (work.parallelId() != null) {
             int attempt = job.state.path("attempts").path(work.parallelId()).asInt();
             workspace = job.run.workspace().getParent().resolve("parallel").resolve(work.parallelId()).resolve(Integer.toString(attempt)).resolve(work.id());
+            parallelBranch = "dev/mart/parallel-" + java.util.UUID.nameUUIDFromBytes(workspace.toAbsolutePath().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
             if (!Files.exists(workspace)) {
                 if (!gitOutput(job.run.workspace(), "status", "--porcelain").isBlank())
                     throw new IOException("Commit or resolve changes in the main workspace before starting parallel steps");
                 Files.createDirectories(workspace.getParent());
-                String branch = "dev/mart/parallel-" + java.util.UUID.nameUUIDFromBytes(workspace.toAbsolutePath().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                git(job.run.workspace(), "worktree", "add", "-b", branch, workspace.toAbsolutePath().toString(), "HEAD");
+                git(job.run.workspace(), "worktree", "add", "-b", parallelBranch, workspace.toAbsolutePath().toString(), "HEAD");
             }
             job.workspaces.put(work.id(), workspace);
             job.state.withObject("/workspaces").put(work.id(), workspace.toAbsolutePath().toString());
@@ -158,6 +183,7 @@ public final class GraphWorkers implements AutoCloseable {
             agents.put(agent, new LocalWorkers.Agent(prompt, original.model(), original.command()));
         }
         Map<String, String> env = new HashMap<>(job.run.environment());
+        if (!parallelBranch.isBlank()) env.put("DARKM_WORKSPACE_BRANCH", parallelBranch);
         env.put("DARKM_OUTCOME_FILE", outcome.toAbsolutePath().toString());
         if (job.state.path("message").asText().startsWith("Invalid outcome:")) env.put("DARKM_PROMPT", "Provide only the outcome of the work already performed.");
         job.workspaces.forEach((id, path) -> env.put("DARKM_PARALLEL_" + id.toUpperCase().replace('-', '_'), path.toAbsolutePath().toString()));
@@ -182,6 +208,16 @@ public final class GraphWorkers implements AutoCloseable {
                 return;
             }
             try {
+                if (item.work == null) {
+                    if (!status.equals("completed")) { done(job, status, message.isBlank() ? "Checkout failed" : message); return; }
+                    verifyWorkspace(job.run);
+                    drive(job);
+                    return;
+                }
+                if (job.initialCheckout && status.equals("completed")) {
+                    verifyWorkspace(job.run);
+                    job.initialCheckout = false;
+                }
                 if (status.equals("completed")) {
                     if (!item.before.isBlank() && item.before.equals(gitOutput(item.workspace, "rev-parse", "HEAD").trim())) {
                         String explanation;
@@ -220,6 +256,33 @@ public final class GraphWorkers implements AutoCloseable {
 
     private static void git(Path dir, String... args) throws Exception {
         gitOutput(dir, args);
+    }
+
+    private static boolean startsWithCheckout(Run run) {
+        String cursor = run.state().path("cursor").asText();
+        for (JsonNode step : run.graph().path("steps")) {
+            if (cursor.equals(step.path("id").asText()))
+                return step.path("type").asText().equals("command") && step.path("run").asText().trim().equals("checkout.sh");
+        }
+        return false;
+    }
+
+    private static void verifyWorkspace(Run run) throws Exception {
+        Path workspace = run.workspace();
+        String branch = run.environment().getOrDefault("DARKM_BRANCH", "");
+        String repo = run.environment().getOrDefault("DARKM_REPO", "");
+        if (branch.isBlank() || repo.isBlank() || !Files.exists(workspace.resolve(".git")))
+            throw new IOException("The job workspace is not a verified checkout");
+        if (!Path.of(gitOutput(workspace, "rev-parse", "--show-toplevel").trim()).toRealPath().equals(workspace.toRealPath()))
+            throw new IOException("The job workspace is not the repository root");
+        if (!branch.equals(gitOutput(workspace, "branch", "--show-current").trim()))
+            throw new IOException("The job checkout is on the wrong branch");
+        String origin = gitOutput(workspace, "remote", "get-url", "origin").trim();
+        String expected = run.environment().getOrDefault("DARKM_REPO_URL", "https://github.com/" + repo);
+        if (origin.startsWith("git@github.com:")) origin = "https://github.com/" + origin.substring("git@github.com:".length());
+        if (origin.endsWith(".git")) origin = origin.substring(0, origin.length() - 4);
+        if (expected.endsWith(".git")) expected = expected.substring(0, expected.length() - 4);
+        if (!origin.equals(expected)) throw new IOException("The job checkout points to the wrong repository");
     }
 
     private static String gitOutput(Path dir, String... args) throws Exception {
